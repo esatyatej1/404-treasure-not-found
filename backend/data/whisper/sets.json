@@ -1,0 +1,414 @@
+{
+  "sets": [
+    {
+      "set": 1,
+      "theme": "Ocean",
+      "clues": [
+        {
+          "k": 1,
+          "type": "morse",
+          "answer": "anchor",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with A."
+        },
+        {
+          "k": 2,
+          "type": "morse",
+          "answer": "lagoon",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with L."
+        },
+        {
+          "k": 3,
+          "type": "morse",
+          "answer": "harbor",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with H."
+        },
+        {
+          "k": 4,
+          "type": "morse",
+          "answer": "coral",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "5 letters, starting with C."
+        },
+        {
+          "k": 5,
+          "type": "morse",
+          "answer": "current",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "7 letters, starting with C."
+        }
+      ]
+    },
+    {
+      "set": 2,
+      "theme": "Forest",
+      "clues": [
+        {
+          "k": 1,
+          "type": "morse",
+          "answer": "willow",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with W."
+        },
+        {
+          "k": 2,
+          "type": "morse",
+          "answer": "timber",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with T."
+        },
+        {
+          "k": 3,
+          "type": "morse",
+          "answer": "acorn",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "5 letters, starting with A."
+        },
+        {
+          "k": 4,
+          "type": "morse",
+          "answer": "canopy",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with C."
+        },
+        {
+          "k": 5,
+          "type": "morse",
+          "answer": "maple",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "5 letters, starting with M."
+        }
+      ]
+    },
+    {
+      "set": 3,
+      "theme": "Space",
+      "clues": [
+        {
+          "k": 1,
+          "type": "morse",
+          "answer": "comet",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "5 letters, starting with C."
+        },
+        {
+          "k": 2,
+          "type": "morse",
+          "answer": "orbit",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "5 letters, starting with O."
+        },
+        {
+          "k": 3,
+          "type": "morse",
+          "answer": "galaxy",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with G."
+        },
+        {
+          "k": 4,
+          "type": "morse",
+          "answer": "nebula",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with N."
+        },
+        {
+          "k": 5,
+          "type": "morse",
+          "answer": "rocket",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with R."
+        }
+      ]
+    },
+    {
+      "set": 4,
+      "theme": "Desert",
+      "clues": [
+        {
+          "k": 1,
+          "type": "morse",
+          "answer": "mirage",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with M."
+        },
+        {
+          "k": 2,
+          "type": "morse",
+          "answer": "cactus",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with C."
+        },
+        {
+          "k": 3,
+          "type": "morse",
+          "answer": "oasis",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "5 letters, starting with O."
+        },
+        {
+          "k": 4,
+          "type": "morse",
+          "answer": "canyon",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with C."
+        },
+        {
+          "k": 5,
+          "type": "morse",
+          "answer": "dune",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "4 letters, starting with D."
+        }
+      ]
+    },
+    {
+      "set": 5,
+      "theme": "Mountain",
+      "clues": [
+        {
+          "k": 1,
+          "type": "morse",
+          "answer": "summit",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with S."
+        },
+        {
+          "k": 2,
+          "type": "morse",
+          "answer": "glacier",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "7 letters, starting with G."
+        },
+        {
+          "k": 3,
+          "type": "morse",
+          "answer": "ridge",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "5 letters, starting with R."
+        },
+        {
+          "k": 4,
+          "type": "morse",
+          "answer": "boulder",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "7 letters, starting with B."
+        },
+        {
+          "k": 5,
+          "type": "morse",
+          "answer": "valley",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with V."
+        }
+      ]
+    },
+    {
+      "set": 6,
+      "theme": "City",
+      "clues": [
+        {
+          "k": 1,
+          "type": "morse",
+          "answer": "subway",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with S."
+        },
+        {
+          "k": 2,
+          "type": "morse",
+          "answer": "tower",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "5 letters, starting with T."
+        },
+        {
+          "k": 3,
+          "type": "morse",
+          "answer": "bridge",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with B."
+        },
+        {
+          "k": 4,
+          "type": "morse",
+          "answer": "lantern",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "7 letters, starting with L."
+        },
+        {
+          "k": 5,
+          "type": "morse",
+          "answer": "plaza",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "5 letters, starting with P."
+        }
+      ]
+    },
+    {
+      "set": 7,
+      "theme": "Kitchen",
+      "clues": [
+        {
+          "k": 1,
+          "type": "morse",
+          "answer": "pepper",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with P."
+        },
+        {
+          "k": 2,
+          "type": "morse",
+          "answer": "butter",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with B."
+        },
+        {
+          "k": 3,
+          "type": "morse",
+          "answer": "ginger",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with G."
+        },
+        {
+          "k": 4,
+          "type": "morse",
+          "answer": "muffin",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with M."
+        },
+        {
+          "k": 5,
+          "type": "morse",
+          "answer": "garlic",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with G."
+        }
+      ]
+    },
+    {
+      "set": 8,
+      "theme": "Music",
+      "clues": [
+        {
+          "k": 1,
+          "type": "morse",
+          "answer": "guitar",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with G."
+        },
+        {
+          "k": 2,
+          "type": "morse",
+          "answer": "melody",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with M."
+        },
+        {
+          "k": 3,
+          "type": "morse",
+          "answer": "rhythm",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with R."
+        },
+        {
+          "k": 4,
+          "type": "morse",
+          "answer": "violin",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with V."
+        },
+        {
+          "k": 5,
+          "type": "morse",
+          "answer": "piano",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "5 letters, starting with P."
+        }
+      ]
+    },
+    {
+      "set": 9,
+      "theme": "Sports",
+      "clues": [
+        {
+          "k": 1,
+          "type": "morse",
+          "answer": "stadium",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "7 letters, starting with S."
+        },
+        {
+          "k": 2,
+          "type": "morse",
+          "answer": "cricket",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "7 letters, starting with C."
+        },
+        {
+          "k": 3,
+          "type": "morse",
+          "answer": "tennis",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with T."
+        },
+        {
+          "k": 4,
+          "type": "morse",
+          "answer": "hockey",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with H."
+        },
+        {
+          "k": 5,
+          "type": "morse",
+          "answer": "soccer",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with S."
+        }
+      ]
+    },
+    {
+      "set": 10,
+      "theme": "Jungle",
+      "clues": [
+        {
+          "k": 1,
+          "type": "morse",
+          "answer": "parrot",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with P."
+        },
+        {
+          "k": 2,
+          "type": "morse",
+          "answer": "jaguar",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with J."
+        },
+        {
+          "k": 3,
+          "type": "morse",
+          "answer": "bamboo",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with B."
+        },
+        {
+          "k": 4,
+          "type": "morse",
+          "answer": "python",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with P."
+        },
+        {
+          "k": 5,
+          "type": "morse",
+          "answer": "monkey",
+          "hint1": "Short beeps are dots, long beeps are dashes. A longer gap separates letters. Try the 0.5x speed button.",
+          "hint2": "6 letters, starting with M."
+        }
+      ]
+    }
+  ]
+}

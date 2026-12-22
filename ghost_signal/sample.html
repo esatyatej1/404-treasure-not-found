@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ghost Signal - playable sample</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#121923; --line:#24313f; --ink:#dfe8f1; --dim:#8a9bb0;
+          --sig:#5cffb5; --warn:#ffcc4d; --bad:#ff6b6b; --ghost:#b49cff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:Segoe UI, system-ui, sans-serif; }
+  header { padding:16px 22px 8px; }
+  h1 { margin:0; font-size:22px; letter-spacing:3px; }
+  h1 span { color:var(--sig); }
+  .lead { color:var(--dim); font-size:13px; margin-top:4px; max-width:980px; line-height:1.5; }
+  .how { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0 4px; }
+  .how div { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font-size:12.5px; max-width:220px; }
+  .how b { color:var(--sig); display:block; font-size:11px; letter-spacing:2px; margin-bottom:2px; }
+  .bar { display:flex; gap:14px; align-items:center; flex-wrap:wrap; padding:8px 22px; }
+  .bar select, .bar button { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; cursor:pointer; }
+  .bar label { font-size:13px; color:var(--dim); cursor:pointer; user-select:none; }
+  main { display:flex; gap:22px; padding:8px 22px 18px; align-items:flex-start; flex-wrap:wrap; }
+
+  /* venue map */
+  .mapbox { flex:1 1 640px; min-width:560px; }
+  .cap { font-size:11px; letter-spacing:2px; color:var(--dim); margin-bottom:6px; }
+  #map { position:relative; width:660px; height:450px; background:#0f151d; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .zone { position:absolute; border:1px dashed #2c3a4a; border-radius:8px; color:#4f6378; font-size:11px; letter-spacing:2px; padding:6px 8px; }
+  .spot { position:absolute; width:26px; height:26px; margin:-13px 0 0 -13px; cursor:pointer; border-radius:5px;
+          background:#fff; display:grid; place-items:center; box-shadow:0 0 0 2px #0f151d; transition:transform .12s; }
+  .spot:hover { transform:scale(1.25); z-index:5; }
+  .spot svg { width:18px; height:18px; }
+  .spot .lbl { position:absolute; top:28px; left:50%; transform:translateX(-50%); white-space:nowrap; font-size:10px; color:var(--dim);
+               background:#0f151dcc; padding:1px 4px; border-radius:4px; pointer-events:none; display:none; }
+  .showlabels .spot .lbl { display:block; }
+  .spot.done { box-shadow:0 0 0 3px var(--sig); }
+  .spot.decoyhit { box-shadow:0 0 0 3px var(--bad); }
+  .spot.next { animation:pulse 1s infinite; }
+  .spot.final { background:#e9e1ff; }
+  @keyframes pulse { 0%,100% { box-shadow:0 0 0 3px var(--warn); } 50% { box-shadow:0 0 0 9px #ffcc4d33; } }
+  .legend { display:flex; gap:16px; font-size:12px; color:var(--dim); margin-top:8px; flex-wrap:wrap; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+
+  /* phone */
+  .phone { width:330px; flex:0 0 330px; background:#05080b; border:10px solid #1c2530; border-radius:36px; padding:16px 14px; min-height:600px; position:relative; }
+  .phone:before { content:""; position:absolute; top:6px; left:50%; width:70px; height:6px; margin-left:-35px; background:#1c2530; border-radius:4px; }
+  .top { display:flex; justify-content:space-between; font-size:11px; color:var(--dim); letter-spacing:1px; margin:6px 2px 10px; }
+  .meter { display:flex; gap:4px; margin-bottom:12px; }
+  .meter i { flex:1; height:6px; border-radius:3px; background:#1d2733; }
+  .meter i.on { background:var(--sig); box-shadow:0 0 8px #5cffb588; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:12px; margin-bottom:10px; }
+  .card h3 { margin:0 0 6px; font-size:11px; letter-spacing:2px; color:var(--dim); font-weight:600; }
+  .cipher { font-family:Consolas, monospace; font-size:16px; line-height:1.45; color:var(--sig); word-break:break-word; }
+  .tagc { display:inline-block; font-size:10.5px; color:var(--ghost); border:1px solid #4a3d7a; border-radius:20px; padding:1px 8px; margin-top:6px; }
+  .plain { margin-top:8px; font-size:13.5px; color:var(--warn); }
+  .exact { margin-top:6px; font-size:13px; color:#ffd9a0; }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; }
+  .btns button, .phone .go { flex:1; background:#1a2430; color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:8px 6px; font-size:12px; cursor:pointer; }
+  .btns button:disabled { opacity:.4; cursor:default; }
+  .typebox { display:flex; gap:6px; margin-top:8px; }
+  .typebox input { flex:1; background:#0b1118; border:1px solid var(--line); color:var(--ink); border-radius:8px; padding:7px; font-family:Consolas, monospace; text-transform:uppercase; letter-spacing:3px; }
+  .frags { display:flex; flex-wrap:wrap; gap:6px; }
+  .frag { font-family:Consolas, monospace; font-size:12px; background:#0e2a1f; color:var(--sig); border:1px solid #1f5c43; border-radius:6px; padding:3px 7px; }
+  .frag.empty { background:transparent; color:#33465a; border-color:#24313f; }
+  .toast { border-radius:12px; padding:10px 12px; margin-bottom:10px; font-size:13.5px; line-height:1.4; }
+  .toast.ok { background:#0e2a1f; border:1px solid #1f6b4a; }
+  .toast.weak { background:#2a2410; border:1px solid #6b5a1f; }
+  .toast.bad { background:#2c1214; border:1px solid #7a2a2e; }
+  .toast b { display:block; letter-spacing:2px; font-size:12px; margin-bottom:2px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+  .chips button { font-family:Consolas, monospace; background:#0e2a1f; color:var(--sig); border:1px solid #1f5c43; border-radius:6px; padding:5px 8px; cursor:pointer; font-size:12px; }
+  .chips button:disabled { opacity:.25; }
+  .answer { min-height:44px; border:1px dashed var(--line); border-radius:8px; padding:8px; font-family:Consolas, monospace; font-size:13px; color:var(--ink); }
+  .scanfx { position:absolute; inset:0; background:#000c; border-radius:26px; display:none; place-items:center; z-index:9; color:var(--sig); font-size:13px; letter-spacing:3px; }
+  .scanfx.on { display:grid; }
+  .scanfx div { width:150px; height:150px; border:2px solid var(--sig); border-radius:12px; position:relative; overflow:hidden; display:grid; place-items:end center; padding-bottom:8px; }
+  .scanfx div:after { content:""; position:absolute; left:0; right:0; height:2px; background:var(--sig); box-shadow:0 0 12px var(--sig); animation:scan .6s linear infinite; }
+  @keyframes scan { from { top:0; } to { top:100%; } }
+  .big { font-size:30px; font-weight:800; color:var(--sig); text-align:center; margin:8px 0; }
+
+  /* organiser view */
+  section.org { padding:0 22px 30px; }
+  table { border-collapse:collapse; font-size:12px; width:100%; max-width:1180px; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 6px; text-align:left; }
+  th { color:var(--dim); font-weight:600; letter-spacing:1px; font-size:11px; }
+  td.r span { display:inline-block; min-width:24px; text-align:center; background:#1a2430; border-radius:5px; margin-right:3px; padding:1px 3px; }
+  tr.me td { background:#12261d; }
+  .note { color:var(--dim); font-size:12.5px; margin:8px 0; max-width:1100px; line-height:1.5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GHOST <span>SIGNAL</span> · playable sample</h1>
+  <div class="lead">
+    In the real round, small 3 cm QR stickers are hidden around the venue and teams scan them with their phone camera.
+    Here, the <b>map on the left is the venue</b> (each white square is a sticker) and the <b>phone on the right is what a team sees</b>.
+    <b>Click a sticker on the map = walking to it and scanning it.</b>
+  </div>
+  <div class="how">
+    <div><b>1 · DECODE</b>The phone shows a riddle in your team's cipher. Decode it to learn which place it points to.</div>
+    <div><b>2 · FIND + SCAN</b>Go there, find the tiny sticker and scan it. The right one gives a word of the ghost's message.</div>
+    <div><b>3 · REPEAT ×8</b>Each scan unlocks the next riddle. Wrong order = "signal too weak". Decoys cost points.</div>
+    <div><b>4 · GHOST ROOM</b>After 8 beacons, go to the Ghost Room and put the 8 words in the right order.</div>
+  </div>
+</header>
+
+<div class="bar">
+  <span style="font-size:13px">Play as</span>
+  <select id="team"></select>
+  <label><input type="checkbox" id="labels" checked> show place names on map</label>
+  <label><input type="checkbox" id="cheat"> show my next sticker (demo help)</label>
+  <button id="restart">Restart</button>
+</div>
+
+<main>
+  <div class="mapbox">
+    <div class="cap">VENUE MAP · 25 STICKERS (20 BEACONS · 4 DECOYS · 1 GHOST ROOM)</div>
+    <div id="map" class="showlabels"></div>
+    <div class="legend">
+      <span><i style="background:#fff"></i>sticker (all look the same in real life)</span>
+      <span><i style="background:var(--sig)"></i>scanned by you</span>
+      <span><i style="background:var(--bad)"></i>decoy you hit</span>
+      <span><i style="background:var(--warn)"></i>your next one (demo help only)</span>
+    </div>
+  </div>
+
+  <div class="phone">
+    <div class="scanfx" id="scanfx"><div>SCANNING…</div></div>
+    <div class="top"><span id="ptTeam">TEAM</span><span id="ptTime">00:00</span><span id="ptScore">0 pts</span></div>
+    <div class="meter" id="meter"></div>
+    <div id="pscreen"></div>
+  </div>
+</main>
+
+<section class="org">
+  <div class="cap">ORGANISER VIEW · SAME 25 STICKERS, 10 DIFFERENT ROUTES</div>
+  <div class="note">
+    Every team scans the <b>same physical stickers</b>, but in a <b>different order</b>, with the riddles written in a <b>different cipher</b>
+    and a <b>different hidden message</b>. Numbers below are beacon numbers (see the map). Following another team doesn't help:
+    their next sticker is not yours, and scanning out of order gives nothing.
+  </div>
+  <table id="routes"></table>
+</section>
+
+<script>
+// ---------- venue: 20 beacons, 4 decoys, 1 ghost room ----------
+const SPOTS = [
+  // id, name, x, y, riddle (points to this place), exact spot (hint 2)
+  {n:1,  name:"Pantry fridge",      x:470,y:60,  r:"I keep things cold but never complain.",            e:"Right side of the fridge, knee height."},
+  {n:2,  name:"Coffee machine",     x:560,y:52,  r:"I wake the whole office, one cup at a time.",       e:"Back of the machine, facing the wall."},
+  {n:3,  name:"Water cooler",       x:610,y:130, r:"Gossip gathers where I bubble.",                    e:"Under the cup holder."},
+  {n:4,  name:"Meeting room door",  x:470,y:205, r:"Behind me, long meetings live.",                    e:"Door frame, hinge side, eye level."},
+  {n:5,  name:"Whiteboard",         x:610,y:235, r:"Write on me, wipe me, write again.",                e:"Bottom-right corner of the frame."},
+  {n:6,  name:"Wall clock",         x:540,y:305, r:"I have hands but never clap.",                      e:"Wall just below the clock."},
+  {n:7,  name:"Lift lobby",         x:610,y:395, r:"I go up and down but never climb stairs.",          e:"Left of the lift call button."},
+  {n:8,  name:"Stair landing",      x:500,y:405, r:"Halfway between floors, I let you rest.",           e:"Under the handrail, landing side."},
+  {n:9,  name:"Fire extinguisher",  x:420,y:340, r:"Red and ready, I wait for the worst day.",          e:"Sign above it, lower edge."},
+  {n:10, name:"Printer",            x:300,y:110, r:"I speak only in paper and ink.",                    e:"Left side panel, near the vent."},
+  {n:11, name:"Big plant",          x:375,y:60,  r:"I'm the only one here who drinks sunlight.",        e:"Back of the pot."},
+  {n:12, name:"Window corner",      x:205,y:40,  r:"I show the world but keep the weather out.",        e:"Window frame, bottom-left corner."},
+  {n:13, name:"Pillar",             x:300,y:235, r:"I hold up the sky of this room.",                   e:"Side facing away from the desks, waist height."},
+  {n:14, name:"Notice board",       x:205,y:300, r:"Pins hold my news in place.",                       e:"Behind the top-left notice."},
+  {n:15, name:"Lockers",            x:120,y:120, r:"Many doors, each with a secret.",                   e:"Top of locker 3."},
+  {n:16, name:"Sofa",               x:55, y:60,  r:"Sit on me when the work gets heavy.",               e:"Under the left armrest."},
+  {n:17, name:"First-aid box",      x:40, y:175, r:"Bandages sleep inside me.",                         e:"Wall right next to the box."},
+  {n:18, name:"Shoe rack",          x:40, y:300, r:"Pairs wait here, never walking alone.",             e:"Underside of the top shelf."},
+  {n:19, name:"Dustbin corner",     x:130,y:410, r:"I eat what nobody wants.",                          e:"Wall above the bins."},
+  {n:20, name:"Main entrance mat",  x:330,y:420, r:"Everyone wipes their feet on me.",                  e:"Door frame, left side, low."},
+  {n:"D1", name:"Pantry cupboard",  x:520,y:110, decoy:true},
+  {n:"D2", name:"Printer tray",     x:345,y:150, decoy:true},
+  {n:"D3", name:"Board side",       x:290,y:318, decoy:true},
+  {n:"D4", name:"Sofa table",       x:105,y:200,  decoy:true},
+  {n:"G",  name:"GHOST ROOM (reception)", x:230,y:405, ghost:true},
+];
+const ZONES = [
+  ["LOUNGE",       8, 8, 165, 240], ["WINDOW BAY", 178, 8, 160, 70],
+  ["PANTRY",     430, 8, 222, 150], ["WORK AREA", 178, 85, 245, 190],
+  ["MEETING",    430,165, 222, 110],["CORRIDOR",  8, 255, 400, 110],
+  ["RECEPTION",  150,372, 258, 70], ["LIFT & STAIRS", 430,282, 222, 160],
+];
+// 4-letter sticker codes (typed backup)
+const CODES = {}; const CH="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+SPOTS.forEach((s,i)=>{ let h=(i+7)*2654435761>>>0, c=""; for(let k=0;k<4;k++){ c+=CH[h%CH.length]; h=Math.floor(h/CH.length)+ (k+3)*977; } CODES[s.n]=c; });
+
+// ---------- 10 teams: route, cipher, message ----------
+const MSG = [
+  "THE SIGNAL DIES WHERE THE LIGHTS NEVER SLEEP",
+  "FOLLOW THE COLD VOICE BEHIND THE SILVER DOOR",
+  "ONLY THE PATIENT HEAR THE GHOST WHISPER TWICE",
+  "SEVEN DOORS OPEN WHEN THE CLOCK STOPS TICKING",
+  "THE LAST LIGHT HIDES INSIDE THE SECOND SHADOW",
+  "WE NEVER LEFT THIS ROOM WE ONLY FADED",
+  "COUNT THE STEPS AND THE GHOST WILL ANSWER",
+  "EVERY ECHO HERE ONCE BELONGED TO SOMEONE ELSE",
+  "THE SIGNAL GROWS STRONGER WHEN YOU STAND STILL",
+  "LISTEN CLOSE THE WALLS STILL REMEMBER OUR NAMES",
+];
+const CIPHERS = [
+  {name:"Caesar +3",           f:t=>shift(t,3)},
+  {name:"Atbash (A↔Z)",        f:t=>t.replace(/[A-Z]/g,c=>String.fromCharCode(155-c.charCodeAt(0)))},
+  {name:"Read it backwards",   f:t=>t.split("").reverse().join("")},
+  {name:"Caesar +7",           f:t=>shift(t,7)},
+  {name:"Each word backwards", f:t=>t.split(" ").map(w=>w.split("").reverse().join("")).join(" ")},
+];
+function shift(t,k){ return t.replace(/[A-Z]/g,c=>String.fromCharCode((c.charCodeAt(0)-65+k)%26+65)); }
+// Searched so that: no two teams need the same sticker at the same step,
+// every beacon is used by exactly 4 teams, and no two teams share a "next hop".
+const ROUTES = [[1,4,7,18,13,8,19,20],[7,6,3,8,5,2,11,4],[19,12,5,4,17,16,9,10],[11,10,15,16,1,12,13,18],
+  [5,18,11,20,19,4,15,6],[3,14,19,10,9,6,7,2],[13,16,17,6,15,14,1,8],[15,8,1,2,7,20,5,16],
+  [17,20,9,14,11,18,3,12],[9,2,13,12,3,10,17,14]];
+function seeded(seed){ return ()=>{ seed=(seed*1103515245+12345)&0x7fffffff; return seed/0x7fffffff; }; }
+const TEAMS = MSG.map((m,i)=>{
+  const route = ROUTES[i];
+  const words = m.split(" "), order = [0,1,2,3,4,5,6,7], rnd = seeded(i*31+5);
+  for (let k=7;k>0;k--){ const j=Math.floor(rnd()*(k+1)); [order[k],order[j]]=[order[j],order[k]]; }
+  return {i, name:"Team "+(i+1), route, cipher:CIPHERS[i%CIPHERS.length], words, order};
+});
+const SPOT = n => SPOTS.find(s=>s.n===n);
+
+// ---------- game state ----------
+let T, st, timer;
+function reset(){
+  T = TEAMS[+teamSel.value];
+  st = {step:0, score:0, got:[], hint1:false, hint2:false, decoys:[], toast:null, t0:Date.now(), finished:false, arranged:[], wrongTries:0};
+  clearInterval(timer); timer = setInterval(tick, 1000); tick();
+  drawMap(); render();
+}
+function tick(){
+  const s = Math.floor((Date.now()-st.t0)/1000);
+  ptTime.textContent = st.finished ? ptTime.textContent : String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");
+}
+function target(){ return st.step < 8 ? T.route[st.step] : "G"; }
+
+function scan(n){
+  if (st.finished) return;
+  scanfx.classList.add("on");
+  setTimeout(()=>{ scanfx.classList.remove("on"); handle(n); }, 650);
+}
+function handle(n){
+  const s = SPOT(n);
+  if (s.decoy){
+    if (!st.decoys.includes(n)) { st.decoys.push(n); st.score -= 15; }
+    st.toast = {k:"bad", h:"STATIC!", b:"That was a decoy sticker. −15 points. Your clue is unchanged."};
+  } else if (n === target()){
+    if (n === "G") { st.toast = {k:"ok", h:"GHOST ROOM REACHED", b:"Put the 8 words in the right order to finish."}; st.atGhost = true; }
+    else {
+      const w = T.order[st.step];
+      st.got.push({pos:w+1, word:T.words[w]});
+      st.score += 20; st.step++; st.hint1 = st.hint2 = false;
+      st.toast = {k:"ok", h:"SIGNAL LOCKED · +20", b:`Fragment <b style="display:inline;letter-spacing:0">#${w+1} ${T.words[w]}</b> received. ${st.step<8?"Next riddle unlocked.":"All 8 found. Find the Ghost Room."}`};
+    }
+  } else if (n === "G") {
+    st.toast = {k:"weak", h:"SIGNAL TOO WEAK", b:`The ghost isn't ready. Find all 8 beacons first (${st.step}/8). No penalty.`};
+  } else if (st.got.length && T.route.slice(0,st.step).includes(n)) {
+    st.toast = {k:"weak", h:"ALREADY SCANNED", b:"You already took this signal. No penalty."};
+  } else {
+    st.toast = {k:"weak", h:"SIGNAL TOO WEAK", b:"A real beacon, but not your next one. No fragment, no penalty. Decode your riddle again."};
+  }
+  drawMap(); render();
+}
+function typed(){
+  const v = (document.getElementById("code").value||"").toUpperCase().trim();
+  const n = Object.keys(CODES).find(k=>CODES[k]===v);
+  if (!n) { st.toast = {k:"weak", h:"UNKNOWN CODE", b:"No sticker has that code."}; render(); return; }
+  scan(isNaN(n) ? n : +n);
+}
+
+// ---------- drawing ----------
+function qrIcon(){ return `<svg viewBox="0 0 7 7"><path d="M0 0h3v3H0zM4 0h3v3H4zM0 4h3v3H0z" fill="#000"/><path d="M1 1h1v1H1zM5 1h1v1H5zM1 5h1v1H1z" fill="#fff"/><path d="M4 4h1v1H4zM6 4h1v1H6zM5 5h1v1H5zM4 6h1v1H4zM6 6h1v1H6z" fill="#000"/></svg>`; }
+function drawMap(){
+  map.innerHTML = ZONES.map(z=>`<div class="zone" style="left:${z[1]}px;top:${z[2]}px;width:${z[3]}px;height:${z[4]}px">${z[0]}</div>`).join("") +
+    SPOTS.map(s=>{
+      const cls = ["spot"];
+      if (s.ghost) cls.push("final");
+      if (T.route.slice(0,st.step).includes(s.n)) cls.push("done");
+      if (st.decoys.includes(s.n)) cls.push("decoyhit");
+      if (cheat.checked && s.n===target() && !st.finished) cls.push("next");
+      const label = s.decoy ? `decoy · ${s.name}` : s.ghost ? s.name : `${s.n} · ${s.name}`;
+      return `<div class="${cls.join(" ")}" style="left:${s.x}px;top:${s.y}px" title="${label} · code ${CODES[s.n]}" onclick='scan(${JSON.stringify(s.n)})'>${qrIcon()}<span class="lbl">${label}</span></div>`;
+    }).join("");
+}
+function render(){
+  ptTeam.textContent = T.name.toUpperCase();
+  ptScore.textContent = st.score + " pts";
+  meter.innerHTML = Array.from({length:8},(_,k)=>`<i class="${k<st.step?"on":""}"></i>`).join("");
+  let h = "";
+  if (st.toast) h += `<div class="toast ${st.toast.k}"><b>${st.toast.h}</b>${st.toast.b}</div>`;
+
+  if (st.finished) {
+    h += `<div class="card"><h3>SIGNAL DECODED</h3><div class="big">ROUND COMPLETE</div>
+      <div style="font-size:13px;text-align:center;color:var(--dim)">${T.words.join(" ")}</div></div>
+      <div class="card" style="font-size:13px;line-height:1.7">
+        Beacons: 8 × 20 = 160<br>Final message: +60<br>Speed bonus: +${st.bonus}<br>
+        Hints: −${st.hintCost||0}<br>Decoys: −${st.decoys.length*15}${st.wrongTries?`<br>Wrong final tries: −${st.wrongTries*10}`:""}<br>
+        <b style="color:var(--sig)">Total: ${st.score} pts</b></div>
+      <button class="go" onclick="reset()">Play again</button>`;
+  } else if (st.atGhost) {
+    const used = st.arranged;
+    h += `<div class="card"><h3>THE GHOST'S MESSAGE · TAP WORDS IN ORDER</h3>
+      <div class="chips">${st.got.map((g,k)=>`<button ${used.includes(k)?"disabled":""} onclick="pick(${k})">#${g.pos} ${g.word}</button>`).join("")}</div>
+      <div class="answer">${used.map(k=>st.got[k].word).join(" ") || '<span style="color:#4f6378">tap the fragments…</span>'}</div>
+      <div class="btns" style="margin-top:8px"><button onclick="st.arranged=[];render()">Clear</button>
+      <button ${used.length<8?"disabled":""} onclick="submitFinal()">Transmit</button></div>
+      <div style="font-size:11.5px;color:var(--dim);margin-top:8px">Tip: the #number on each fragment is its position.</div></div>`;
+  } else {
+    const n = target(), s = SPOT(n);
+    const plain = n==="G" ? "Where visitors are greeted, the ghost waits." : s.r;
+    const enc = T.cipher.f(plain.toUpperCase());
+    h += `<div class="card"><h3>${n==="G"?"FINAL RIDDLE":"RIDDLE "+(st.step+1)+" OF 8"}</h3>
+      <div class="cipher">${enc}</div><span class="tagc">cipher: ${T.cipher.name}</span>
+      ${st.hint1?`<div class="plain">“${plain}”</div>`:""}
+      ${st.hint2?`<div class="exact">📍 ${n==="G"?"Reception desk, front panel.":s.e}</div>`:""}</div>
+      <div class="btns">
+        <button ${st.hint1?"disabled":""} onclick="hint(1)">Decode for me (−5)</button>
+        <button ${st.hint2?"disabled":""} onclick="hint(2)">Exact spot (−10)</button></div>
+      <div class="typebox"><input id="code" maxlength="4" placeholder="CODE"><button class="go" style="flex:0 0 auto" onclick="typed()">Type code</button></div>
+      <div style="font-size:11.5px;color:var(--dim);margin:6px 2px 10px">Camera won't focus? Type the 4 letters printed under the sticker.</div>`;
+  }
+  if (!st.finished) {
+    h += `<div class="card"><h3>FRAGMENTS ${st.got.length}/8</h3><div class="frags">` +
+      Array.from({length:8},(_,k)=> st.got[k] ? `<span class="frag">#${st.got[k].pos} ${st.got[k].word}</span>` : `<span class="frag empty">· · ·</span>`).join("") + `</div></div>`;
+  }
+  pscreen.innerHTML = h;
+}
+function hint(k){
+  if (k===1 && !st.hint1){ st.hint1=true; st.score-=5; st.hintCost=(st.hintCost||0)+5; }
+  if (k===2 && !st.hint2){ st.hint2=true; st.score-=10; st.hintCost=(st.hintCost||0)+10; }
+  st.toast=null; render();
+}
+function pick(k){ st.arranged.push(k); render(); }
+function submitFinal(){
+  const ans = st.arranged.map(k=>st.got[k].word).join(" ");
+  if (ans === T.words.join(" ")) {
+    const secs = Math.floor((Date.now()-st.t0)/1000);
+    st.bonus = Math.max(0, 80 - Math.floor(secs/15));   // demo: loses 1 point every 15 s
+    st.score += 60 + st.bonus; st.finished = true; st.toast = null; clearInterval(timer);
+  } else {
+    st.score -= 10; st.wrongTries++; st.arranged = [];
+    st.toast = {k:"bad", h:"GARBLED", b:"Wrong order. −10. Use the #numbers."};
+  }
+  drawMap(); render();
+}
+
+// ---------- organiser table ----------
+function drawRoutes(){
+  const me = +teamSel.value;
+  routes.innerHTML = `<tr><th>TEAM</th><th>CIPHER</th><th>ROUTE (beacon numbers, in order)</th><th>HIDDEN MESSAGE</th></tr>` +
+    TEAMS.map(t=>`<tr class="${t.i===me?"me":""}"><td>${t.name}</td><td>${t.cipher.name}</td>
+      <td class="r">${t.route.map(n=>`<span>${n}</span>`).join("")} → G</td><td>${t.words.join(" ")}</td></tr>`).join("");
+}
+
+const teamSel = document.getElementById("team");
+teamSel.innerHTML = TEAMS.map(t=>`<option value="${t.i}">${t.name} · ${t.cipher.name}</option>`).join("");
+teamSel.onchange = ()=>{ drawRoutes(); reset(); };
+document.getElementById("labels").onchange = e => map.classList.toggle("showlabels", e.target.checked);
+cheat.onchange = drawMap;
+document.getElementById("restart").onclick = reset;
+drawRoutes(); reset();
+</script>
+</body>
+</html>

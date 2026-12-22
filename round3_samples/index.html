@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Round 3 samples - Code Breaker (A) and Vault (C)</title>
+<style>
+:root{--bg:#0e1118;--card:#171c28;--line:#2a3247;--gold:#f5c542;--ok:#37d67a;--bad:#ff5d6c;--txt:#e8ecf4;--mut:#8b95ab}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:Segoe UI,system-ui,sans-serif}
+header{padding:18px 20px;border-bottom:1px solid var(--line)}h1{margin:0;font-size:20px;color:var(--gold)}
+header p{margin:4px 0 0;color:var(--mut);font-size:13px}
+.tabs{display:flex;gap:8px;padding:12px 20px}.tab{padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--txt);cursor:pointer;font-size:14px}
+.tab.on{border-color:var(--gold);color:var(--gold)}
+main{max-width:760px;margin:0 auto;padding:8px 20px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.card.locked{opacity:.4;pointer-events:none}.card.done{border-color:var(--ok)}
+.h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.h b{font-size:15px}
+.tag{font-size:11px;padding:3px 8px;border-radius:99px;background:#232b40;color:var(--mut)}
+.cipher{font-family:Consolas,monospace;font-size:24px;letter-spacing:5px;color:var(--gold);margin:10px 0;word-break:break-all}
+.hint{color:var(--mut);font-size:13px;line-height:1.5}
+input.t{background:#0b0e15;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:10px;font-size:16px;letter-spacing:3px;text-transform:uppercase;width:210px}
+button.b{background:var(--gold);color:#1a1405;border:0;border-radius:8px;padding:10px 16px;font-weight:600;cursor:pointer;margin-left:6px}
+button.g{background:transparent;color:var(--mut);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;font-size:12px;margin-top:8px}
+.msg{font-size:13px;margin-top:8px;min-height:18px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.wheels{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.wheel{width:42px;text-align:center;background:#0b0e15;border:1px solid var(--line);border-radius:8px;padding:6px 0}
+.wheel button{display:block;width:100%;background:none;border:0;color:var(--mut);cursor:pointer;font-size:14px}
+.wheel span{display:block;font-size:22px;font-family:Consolas,monospace;color:var(--gold)}
+.syms{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}.sym{font-size:30px;width:58px;height:58px;border-radius:12px;border:1px solid var(--line);background:#0b0e15;cursor:pointer}
+.seq{display:flex;gap:8px;margin:8px 0;min-height:44px;font-size:28px}
+.vault{text-align:center;padding:26px;font-size:20px}
+.final{color:var(--ok);font-size:28px;margin:6px 0}
+.pill{display:inline-block;background:#232b40;padding:2px 8px;border-radius:6px;font-family:Consolas,monospace;color:var(--txt)}
+.hide{display:none}
+</style></head><body>
+<header><h1>Round 3 samples</h1><p>Two working demos. Answers are checked in the page. "Show answer" buttons exist only in this sample so you can test quickly.</p></header>
+<div class="tabs"><button class="tab on" id="tA" onclick="show('A')">A. Code Breaker ladder</button><button class="tab" id="tC" onclick="show('C')">C. Vault (4 locks)</button></div>
+<main>
+<section id="A"></section>
+<section id="C" class="hide"></section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+function show(x){for(const k of['A','C']){$('#'+k).classList.toggle('hide',k!==x);$('#t'+k).classList.toggle('on',k===x)}}
+const AL='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const shift=(s,n)=>[...s].map(c=>AL[(AL.indexOf(c)+n+26)%26]).join('');
+const atbash=s=>[...s].map(c=>AL[25-AL.indexOf(c)]).join('');
+const vig=(s,k)=>[...s].map((c,i)=>AL[(AL.indexOf(c)+AL.indexOf(k[i%k.length]))%26]).join('');
+function rail(s,r){const rows=Array.from({length:r},()=>[]);let row=0,d=1;for(const c of s){rows[row].push(c);if(row==0)d=1;else if(row==r-1)d=-1;row+=d}return rows.flat().join('')}
+
+/* ---------- A: Code Breaker ---------- */
+const rungs=[
+ {t:'Caesar',ans:'CASTLE',enc:a=>shift(a,3),hint:'Every letter was pushed 3 places forward. Push it back.'},
+ {t:'Atbash',ans:'RAVEN',enc:a=>atbash(a),hint:'The alphabet was mirrored: A becomes Z, B becomes Y.'},
+ {t:'Vigenere',ans:'ANCHOR',enc:a=>vig(a,'RAVEN'),hint:'Key = your answer to Rung 2.'},
+ {t:'Rail fence',ans:'FOREST',enc:a=>rail(a,3),hint:'Written in a zigzag over 3 rails, then read row by row.'},
+ {t:'Caesar (variable)',ans:'TREASURE',enc:a=>shift(a,6),hint:'Shift = number of letters in your Rung 4 answer.'}
+];
+let at=0;const A=$('#A');
+function renderA(){
+ A.innerHTML='<div class="card"><div class="hint">Five encrypted words. Each answer unlocks the next rung. The <b>first letters</b> of all five answers spell the Round 3 password.</div></div>';
+ rungs.forEach((r,i)=>{
+  const st=i<at?'done':i>at?'locked':'';
+  A.insertAdjacentHTML('beforeend',`<div class="card ${st}" id="r${i}"><div class="h"><b>Rung ${i+1}</b><span class="tag">${r.t}</span></div>
+  <div class="cipher">${i<=at?r.enc(r.ans):'??????'}</div><div class="hint">${r.hint}</div>
+  ${i<at?`<div class="msg ok">Solved: ${r.ans}</div>`:`<div style="margin-top:10px"><input class="t" id="in${i}" placeholder="answer"><button class="b" onclick="chkA(${i})">Unlock</button></div><div class="msg" id="m${i}"></div><button class="g" onclick="$('#in${i}').value='${r.ans}'">sample: show answer</button>`}</div>`)
+ });
+ if(at==rungs.length)A.insertAdjacentHTML('beforeend','<div class="card done vault">Ladder complete<div class="final">'+rungs.map(r=>r.ans[0]).join('')+'</div><div class="hint">Password = first letters of the five answers</div></div>');
+}
+function chkA(i){const v=$('#in'+i).value.trim().toUpperCase();if(v===rungs[i].ans){at=i+1;renderA()}else{$('#m'+i).className='msg bad';$('#m'+i).textContent='Not correct. Try again.'}}
+renderA();
+
+/* ---------- C: Vault ---------- */
+const C=$('#C');let lk=0;
+const sy=['🌅','☀️','🌇','🌙','⭐','🌧️'];const seqAns=['🌅','☀️','🌇','🌙'];
+let digits=[0,0,0,0],letters=Array(8).fill(0),seq=[];
+function renderC(){
+ const l=n=>n<lk?'done':n>lk?'locked':'';
+ C.innerHTML=`<div class="card"><div class="hint">Sample vault. In the real round the clues would use each team's own Round 1 and Round 2 results. Here: Round 1 word <span class="pill">LANTERN</span>, Round 2 spotted <span class="pill">8 differences</span> (6 hid letters, 2 were decoys).</div></div>
+ <div class="card ${l(0)}"><div class="h"><b>Lock 1: Number dial</b><span class="tag">numbers</span></div>
+ <div class="hint">Set four digits: letters in the Round 1 word, hidden letters, decoys, total differences.</div>
+ <div class="wheels">${digits.map((d,i)=>`<div class="wheel"><button onclick="dg(${i},1)">▲</button><span>${d}</span><button onclick="dg(${i},-1)">▼</button></div>`).join('')}</div>
+ ${lk>0?'<div class="msg ok">Open</div>':'<button class="b" style="margin:0" onclick="c1()">Try lock</button><div class="msg" id="c1m"></div><button class="g" onclick="digits=[7,6,2,8];renderC()">sample: show answer</button>'}</div>
+ <div class="card ${l(1)}"><div class="h"><b>Lock 2: Word wheels</b><span class="tag">riddle</span></div>
+ <div class="hint">"I have keys but no locks, space but no room. You can enter, but you cannot go outside."</div>
+ <div class="wheels">${letters.map((d,i)=>`<div class="wheel"><button onclick="lt(${i},1)">▲</button><span>${AL[d]}</span><button onclick="lt(${i},-1)">▼</button></div>`).join('')}</div>
+ ${lk>1?'<div class="msg ok">Open</div>':'<button class="b" style="margin:0" onclick="c2()">Try lock</button><div class="msg" id="c2m"></div><button class="g" onclick="letters=[...\'KEYBOARD\'].map(c=>AL.indexOf(c));renderC()">sample: show answer</button>'}</div>
+ <div class="card ${l(2)}"><div class="h"><b>Lock 3: Symbol order</b><span class="tag">sequence</span></div>
+ <div class="hint">Tap the symbols in the order of one day, first light to darkness.</div>
+ <div class="syms">${sy.map(s=>`<button class="sym" onclick="sq('${s}')">${s}</button>`).join('')}</div>
+ <div class="seq">${seq.join(' ')}</div>
+ ${lk>2?'<div class="msg ok">Open</div>':'<button class="b" style="margin:0" onclick="c3()">Try lock</button><button class="g" onclick="seq=[];renderC()">clear</button><div class="msg" id="c3m"></div>'}</div>
+ <div class="card ${l(3)}"><div class="h"><b>Lock 4: Master code</b><span class="tag">final</span></div>
+ <div class="hint">First 3 letters of the Lock 2 word, then the sum of the four Lock 1 digits.</div>
+ ${lk>3?'':'<div style="margin-top:10px"><input class="t" id="fin" placeholder="code"><button class="b" onclick="c4()">Open vault</button></div><div class="msg" id="c4m"></div><button class="g" onclick="$(\'#fin\').value=\'KEY23\'">sample: show answer</button>'}</div>`
+ +(lk>3?'<div class="card done vault">🔓 Vault open<div class="final">Treasure location unlocked</div></div>':'');
+}
+function dg(i,d){digits[i]=(digits[i]+d+10)%10;renderC()}
+function lt(i,d){letters[i]=(letters[i]+d+26)%26;renderC()}
+function sq(s){if(seq.length<4)seq.push(s);renderC()}
+function msg(id,t){$('#'+id).className='msg bad';$('#'+id).textContent=t}
+function c1(){digits.join('')==='7628'?(lk=1,renderC()):msg('c1m','The dial will not turn.')}
+function c2(){letters.map(i=>AL[i]).join('')==='KEYBOARD'?(lk=2,renderC()):msg('c2m','Nothing clicks.')}
+function c3(){seq.join()===seqAns.join()?(lk=3,renderC()):msg('c3m','Wrong order.')}
+function c4(){$('#fin').value.trim().toUpperCase()==='KEY23'?(lk=4,renderC()):msg('c4m','Vault stays shut.')}
+renderC();
+</script></body></html>

@@ -1,0 +1,35 @@
+# Secrets: never commit
+cloudflare_tunnel/*.json
+cloudflare_tunnel/*.pem
+backend/data/anthropic_key.txt
+backend/data/anthropic_workspace.txt
+.env
+*.key
+
+# Live game data
+backend/data/*.db*
+backend/data/backups/
+*.log
+cloudflare_tunnel/logs/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Working backups
+old_scripts/
+*.pre-*
+*.bak
+
+# Generated puzzle files (the copies the game uses are in backend/data)
+whisper_chain/out/
+spot_hunt/out/
+
+# Local tooling
+.claude/
+.idea/
+*.iml
+frontend/build/
+.dart_tool/

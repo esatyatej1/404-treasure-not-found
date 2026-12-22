@@ -1,0 +1,19 @@
+# Cipher Hunt tunnel: treasurehunt.xarvis.online -> share server on this laptop (port 8081).
+# The share server serves the Flutter build and forwards /api to the backend on 8000.
+# Separate tunnel in the Xarvis account; does not touch SatyaEnumula / xarvis_permanent.
+tunnel: df8aee82-a50a-4d10-9f1b-13effd380051
+credentials-file: C:\EST\Tressure Hunt 2026\cloudflare_tunnel\treasurehunt.json
+protocol: http2
+no-autoupdate: true
+logfile: C:\EST\Tressure Hunt 2026\cloudflare_tunnel\logs\tunnel.log
+loglevel: info
+
+ingress:
+  - hostname: treasurehunt.xarvis.online
+    service: http://127.0.0.1:8081
+    originRequest:
+      keepAliveTimeout: 30s
+      connectTimeout: 10s
+      tcpKeepAlive: 15s
+      noHappyEyeballs: true
+  - service: http_status:404

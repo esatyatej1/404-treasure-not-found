@@ -1,0 +1,35 @@
+{
+    "name": "4̶0̶4̶ : TREASURE NOT FOUND",
+    "short_name": "404 Treasure",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#E9DCBC",
+    "theme_color": "#8B2E1A",
+    "description": "4̶0̶4̶ : TREASURE NOT FOUND · EST Treasure Hunt 2026",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}
