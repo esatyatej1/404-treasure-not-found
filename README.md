@@ -1,72 +1,108 @@
-# 4̶0̶4̶ : TREASURE NOT FOUND
+<div align="center">
 
-**An online treasure hunt game for the office, made for events and festival seasons.**
+<img src="docs/images/banner.svg" alt="404: Treasure Not Found. An old treasure map with a turning compass and a ship sailing to a red X." width="100%">
 
-Teams of five log in, crack ten rounds of puzzles one after another, sabotage each other, run around the office scanning QR codes, and finally try to talk a password out of five AI guards. A live leaderboard runs on the TV, and the winner gets an animated treasure-chest reveal.
+# 🏴‍☠️ 4̶0̶4̶ : TREASURE NOT FOUND
 
-Use it for Diwali, Christmas, New Year, annual days, team outings or any day the office needs some fun.
+### The online treasure hunt game for your office 🎉
 
-## At a glance
+**Made for events and festival seasons.** Ten rounds of ciphers, mazes, sabotage and QR hunting,<br>with a live leaderboard on the TV and one treasure chest at the end.
+
+![Rounds](https://img.shields.io/badge/🗺️_Rounds-10-8F2C1A?style=for-the-badge)
+![Teams](https://img.shields.io/badge/👥_Teams-10_×_5-7A5A2E?style=for-the-badge)
+![Flutter](https://img.shields.io/badge/Flutter-Web-02569B?style=for-the-badge&logo=flutter&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+
+[🎮 The game](#-the-game) · [🧭 Rounds](#-the-ten-rounds) · [📸 Screens](#-see-it-in-action) · [🚀 Setup](#-setup) · [🎪 Run the event](#-run-the-event) · [🆘 Help](#-troubleshooting)
+
+</div>
+
+---
+
+## 🎮 The game
+
+Teams of five log in and work through ten sealed rounds. Finishing one reveals the next. They decode, race, sabotage their rivals, run around the office scanning QR codes, and finally try to talk five AI guards out of their passwords.
+
+**Most points wins** 🏆, and the TV opens the chest:
+
+<div align="center">
+<img src="docs/images/winner-reveal.gif" alt="The winner reveal: third place, second place, then a treasure chest bursts open and names the winning team" width="640">
+</div>
+
+### 🪔 When to play
+
+🪔 Diwali · 🎄 Christmas · 🎆 New Year · 🎂 Company anniversary · 🏖️ Team outing · 😎 Any Friday that needs saving
+
+### 🎒 What you need
 
 | | |
 |---|---|
-| **Players** | Up to 10 teams, exactly 5 people each (leader + 4 members) |
-| **Rounds** | 10, opened in sequence for each team |
-| **Teams play on** | One laptop with a browser, plus phones for Rounds 8 and 9 |
-| **Organisers need** | One host PC, and a TV or projector for the leaderboard |
-| **Winner** | Most total points. Level teams share the place |
+| 👥 **Players** | Up to 10 teams of exactly 5 (a leader and 4 members) |
+| 💻 **Each team** | One laptop with a browser, plus 4 phones for Round 9. Phones also scan the stickers in Round 8 |
+| 🖥️ **Organisers** | One host PC, and a TV or projector for the leaderboard |
+| 🖨️ **Round 8** | Printed QR stickers and a few good hiding places |
 
-## The ten rounds
+## 🧭 The ten rounds
 
-| # | Round | What teams do |
-|---|---|---|
-| 1 | **Whisper Chain** | Decode words from Morse code audio |
-| 2 | **Hidden Clue Images** | Spot differences, reveal a faint message, count shapes |
-| 3 | **Code Breaker** | Climb a ladder of ciphers, then open a four-lock vault |
-| 4 | **Shifting Maze** | Escape three mazes whose tiles keep turning |
-| 5 | **Rapid Fire Gauntlet** | Answer 20 quick questions against the clock |
-| 6 | **Shadow Lab** | Solve 12 timed 3D block puzzles |
-| 7 | **Black Market** | Earn coins and spend them on sabotaging other teams |
-| 8 | **Ghost Signal** | Hunt for real QR stickers hidden around the office |
-| 9 | **Five Keys** | Co-op: four phones and a laptop each show part of the answer |
-| 10 | **The Guardian** | Talk five AI guards into giving up their passwords |
+| | Round | The challenge |
+|:-:|---|---|
+| 1 | 🎧 **Whisper Chain** | Decode secret words from Morse code audio |
+| 2 | 🔍 **Hidden Clue Images** | Spot the differences, reveal a faint message, count the shapes |
+| 3 | 🔐 **Code Breaker** | Climb a ladder of ciphers, then crack a four-lock vault |
+| 4 | 🌀 **Shifting Maze** | Escape three mazes whose tiles keep turning |
+| 5 | ⚡ **Rapid Fire Gauntlet** | 20 questions, 6 seconds each |
+| 6 | 🧊 **Shadow Lab** | Solve 12 timed 3D block puzzles |
+| 7 | 💰 **Black Market** | Earn coins, then freeze, flip, black out or rob your rivals |
+| 8 | 👻 **Ghost Signal** | Hunt real QR stickers around the office, and avoid the decoys |
+| 9 | 🗝️ **Five Keys** | Four phones and a laptop each show only part of the answer |
+| 10 | 🤖 **The Guardian** | Charm, trick or out-riddle five AI guards |
 
-## How it is built
+> [!TIP]
+> 😈 Black Market attacks can hit **any** team, whichever round it is playing.
 
-```
-Browser / phones ──> share_server.py (8081) ──> FastAPI backend (8000) ──> SQLite
-                     serves the Flutter app      game logic and scoring
-```
+## 📸 See it in action
 
-| Folder or file | Contents |
-|---|---|
-| `frontend/` | Flutter web app |
-| `backend/` | FastAPI backend, one Python module per round, plus puzzle data |
-| `share_server.py` | Serves the built app and forwards `/api` to the backend |
-| `START_ALL.bat` | One-click start on the original event PC |
-| `DEV_FRONTEND.bat` | Runs the app in Chrome with hot reload |
-| `cloudflare_tunnel/` | Config for the optional public address (credentials not included) |
-| `whisper_chain/`, `spot_hunt/`, `ghost_signal/` | Puzzle builders and tests |
-| Other round folders, `hunt_sequence/` | Tests for the remaining rounds, round order and winner |
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/images/entrance.png" alt="Entrance screen with team login on a treasure map"><br>🚪 <b>The entrance</b></td>
+<td width="50%" align="center"><img src="docs/images/leaderboard.png" alt="Live leaderboard with six demo teams and their round scores"><br>📺 <b>Live TV leaderboard</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/team-map.png" alt="A team's list of rounds, with later rounds still sealed"><br>🗺️ <b>A team's map</b></td>
+<td align="center"><img src="docs/images/shifting-maze.png" alt="A maze with turning teal tiles"><br>🌀 <b>Shifting Maze</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/shadow-lab.png" alt="A 3D block puzzle asking how many blocks make up the solid"><br>🧊 <b>Shadow Lab</b></td>
+<td align="center"><img src="docs/images/black-market.png" alt="Jobs to earn coins and a shop of attacks"><br>💰 <b>Black Market</b></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/images/the-guardian.png" alt="Chatting with an AI guard, with the password hidden" width="60%"><br>🤖 <b>The Guardian</b></td>
+</tr>
+</table>
 
-## Setup
+<div align="center"><sub>Teams and scores shown are demo data.</sub></div>
 
-### 1. Install
+## 🚀 Setup
 
-- [Flutter](https://docs.flutter.dev/get-started/install) with Dart 3.12.2 or newer
-- Python 3 on the host PC
-- On Windows: WSL with **Ubuntu-22.04**, including `python3-venv` (the backend runs there)
+### 1️⃣ Install
 
-### 2. Set your own logins
+- 💙 [Flutter](https://docs.flutter.dev/get-started/install) with Dart 3.12.2 or newer
+- 🐍 Python 3
+- 🐧 On Windows: WSL with **Ubuntu-22.04** and `python3-venv`, for the backend
 
-Do this **before the first start**. In `backend/app/main.py`, change:
+### 2️⃣ Set your own passwords
 
-- the `ADMIN_KEY` default, or set the `ADMIN_KEY` environment variable
-- the passwords of the `admin` and `test1` to `test4` accounts in `init_db()`
+> [!WARNING]
+> Do this **before the first start**. The `admin` account controls the whole game and can see every answer.
 
-These accounts are created with the database, so later edits do not change them. The `admin` account has full organiser powers and can see every answer.
+In `backend/app/main.py`, change:
 
-### 3. Start the backend
+- the default `ADMIN_KEY`, or set the `ADMIN_KEY` environment variable
+- the passwords for `admin` and `test1` to `test4` in `init_db()`
+
+These accounts are saved in the database on the first start, so changing the file later does not update them.
+
+### 3️⃣ Start the backend
 
 In a WSL, Linux or macOS terminal, from the repo folder:
 
@@ -74,9 +110,9 @@ In a WSL, Linux or macOS terminal, from the repo folder:
 bash backend/run.sh
 ```
 
-The first run creates a virtual environment and installs the packages. Check that <http://localhost:8000/api/health> answers.
+The first run installs what it needs. When <http://localhost:8000/api/health> shows `"status":"ok"`, you're ready. ✅
 
-### 4. Build and serve the app
+### 4️⃣ Build and open the game
 
 In a second terminal on the host PC, from the repo folder:
 
@@ -88,42 +124,129 @@ cd ..
 python share_server.py 8081
 ```
 
-Open <http://localhost:8081>. Others on the same network can use `http://<host-pc-ip>:8081`; allow port 8081 through the firewall if they cannot connect.
+🎉 Open <http://localhost:8081>. Everyone on the same network can use `http://<host-pc-ip>:8081`.
 
-### 5. Turn on the AI guards (optional)
+### ✨ Optional extras
 
-Round 10 uses Claude Haiku through the Anthropic API. Set `ANTHROPIC_API_KEY` before starting the backend, or put the key in `backend/data/anthropic_key.txt` (ignored by git). If the key is not tied to a single workspace, also set `ANTHROPIC_WORKSPACE_ID`.
+<details>
+<summary><b>🤖 Turn on the live AI guards (Round 10)</b></summary>
 
-Without a key the round still works, using scripted guard replies.
+<br>
 
-### 6. Public address (optional)
+Round 10 uses Claude Haiku through the Anthropic API. Either:
 
-Phones that are not on the office Wi-Fi need a public address. Create your own Cloudflare Tunnel to `http://127.0.0.1:8081` and update `cloudflare_tunnel/config.yml`. Also replace `https://treasurehunt.xarvis.online` in `frontend/lib/keys_screen.dart` and `frontend/lib/round_console_screen.dart`, then rebuild the app. QR codes use this address.
+- set `ANTHROPIC_API_KEY` before starting the backend, or
+- put the key in `backend/data/anthropic_key.txt`, which git ignores.
 
-### One-click start on Windows
+If the key is not tied to one workspace, also set `ANTHROPIC_WORKSPACE_ID`.
 
-`START_ALL.bat` builds the app and starts the backend, app and tunnel. It is written for the original event PC: it expects the backend at `~/treasure-hunt-2026/backend` in WSL `Ubuntu-22.04`, plus the Cloudflare credentials. Adjust those paths and the address before using it elsewhere.
+No key? The round still works, with scripted guard replies.
 
-## Running the event
+</details>
 
-**Before the day**
+<details>
+<summary><b>🌍 Give the game a public address</b></summary>
 
-1. Edit `ghost_signal/locations.json` with places in your own office, then install it: `python3 ghost_signal/build_ghost.py --backend backend`.
-2. Log in as `admin`, open **ORGANISER**, then the Round 8 console. Enter your final address, download the sticker PDF, and print it.
-3. Put up the stickers and scan a few with a phone.
-4. Play through with a test account, then reset all progress from the organiser page.
+<br>
 
-**On the day**
+Phones that are not on the office Wi-Fi need one.
 
-1. Open the dashboard on the TV.
-2. Register the teams. Each team's username and password are **shown only once**, so note them down.
-3. In the organiser page, start the hunt. Rounds then unlock one by one for each team.
-4. If a team gets stuck, open that round's console and use **Let them move on**.
-5. The winner reveal plays when every team finishes, or when you end the hunt.
+1. Create your own Cloudflare Tunnel to `http://127.0.0.1:8081`.
+2. Update `cloudflare_tunnel/config.yml` with your tunnel.
+3. Replace `https://treasurehunt.xarvis.online` in `frontend/lib/keys_screen.dart` and `frontend/lib/round_console_screen.dart`. QR codes use this address.
+4. Build the app again.
 
-## Good to know
+</details>
 
-- This repo contains **all puzzle answers**. Keep it private from players.
-- Game data lives in `backend/data/hunt.db`. Organiser resets save a backup in `backend/data/backups/` first.
-- The tests register teams and change scores. Run them only against a throwaway copy of the backend. Usage is at the top of each test file, and their organiser key must match yours.
-- The puzzle builders contain paths from the original PC. Update them before regenerating puzzles.
+<details>
+<summary><b>🖱️ One-click start on Windows</b></summary>
+
+<br>
+
+`START_ALL.bat` builds the app, then starts the backend, app and tunnel.
+
+It is written for the original event PC. It expects the backend at `~/treasure-hunt-2026/backend` in WSL `Ubuntu-22.04`, and the Cloudflare credentials. Change those paths and the address to use it elsewhere.
+
+</details>
+
+## 🎪 Run the event
+
+### 📅 Before the day
+
+- [ ] 📍 Put places from your own office in `ghost_signal/locations.json`, then install them:
+  ```bash
+  python3 ghost_signal/build_ghost.py --backend backend
+  ```
+- [ ] 🖨️ Log in as `admin`, open **Organiser**, then the Round 8 console. Enter your final address and print the sticker PDF
+- [ ] 📱 Put up the stickers and scan a few with a phone
+- [ ] 🧪 Play a full rehearsal with a test account
+- [ ] 🧹 Use **Reset all progress** on the organiser page
+
+### 🎬 On the day
+
+1. 📺 Open **Live leaderboard** on the TV.
+2. ✍️ Register the teams. Each password is **shown only once**, so note it down.
+3. 🏁 On the organiser page, choose **Start the hunt**.
+4. 🛟 Is a team stuck? Open that round's console and choose **Let them move on**.
+5. 🏆 The winner reveal plays once every team finishes, or when you end the hunt.
+
+## 🏗️ How it works
+
+```mermaid
+flowchart LR
+    A["💻 Team laptops"] --> S
+    B["📱 Phones"] --> S
+    C["📺 TV leaderboard"] --> S
+    S["🚪 share_server.py<br/>port 8081"] --> F["🎨 Flutter web app"]
+    S -->|/api| K["⚙️ FastAPI backend<br/>port 8000"]
+    K --> D[("🗃️ SQLite")]
+    K -.->|Round 10, optional| H["🤖 Claude Haiku"]
+```
+
+<details>
+<summary><b>📁 What's in each folder</b></summary>
+
+<br>
+
+| Path | Contents |
+|---|---|
+| 🎨 `frontend/` | Flutter web app |
+| ⚙️ `backend/` | FastAPI backend, one module per round, and the puzzle data |
+| 🚪 `share_server.py` | Serves the app and forwards `/api` to the backend |
+| 🖱️ `START_ALL.bat` | One-click start for the event PC |
+| 🔧 `DEV_FRONTEND.bat` | Runs the app in Chrome with hot reload |
+| 🌍 `cloudflare_tunnel/` | Public address config, without credentials |
+| 🧩 `whisper_chain/`, `spot_hunt/`, `ghost_signal/` | Puzzle builders and tests |
+| 🧪 Other round folders, `hunt_sequence/` | Tests for the other rounds, round order and winner |
+| 🖼️ `docs/images/` | Pictures used on this page |
+
+</details>
+
+## 🆘 Troubleshooting
+
+| Problem | Try this |
+|---|---|
+| 🔴 The game says the server is offline | Check that the backend terminal is still running and <http://localhost:8000/api/health> answers |
+| 📵 Other devices can't open the game | Use the host PC's IP address, join the same network, and allow port 8081 through the firewall |
+| 👻 A sticker opens the wrong site | It was printed with another address. Enter the right one in the Round 8 console and print again |
+| 🤖 The guards sound scripted | The API key is missing or the request failed. The game switches to backup replies by itself |
+| 🔑 `admin` still has the old password | The account was created before you changed it. See step 2️⃣ |
+
+## 🔒 Good to know
+
+> [!CAUTION]
+> 🤫 This repo contains **every puzzle answer**. Keep it private, and don't share it with players.
+
+- 💾 Game data lives in `backend/data/hunt.db`. Organiser resets save a backup in `backend/data/backups/` first.
+- 🧪 The tests register teams and change scores. Run them only against a throwaway copy of the backend, using the same organiser key. Each test file explains how.
+- 🧩 The puzzle builders contain paths from the original PC. Update them before making new puzzles.
+
+---
+
+<div align="center">
+
+### 🧭 Crack the code, find the treasure. 💰
+
+**Good luck, crew!** 🏴‍☠️
+
+</div>
