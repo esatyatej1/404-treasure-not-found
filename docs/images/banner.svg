@@ -24,8 +24,8 @@
 <g><animateMotion dur="16s" repeatCount="indefinite" calcMode="spline" keyPoints="0;1;1" keyTimes="0;.88;1" keySplines=".4 0 .4 1;0 0 1 1" path="M700 385C640 300 760 250 800 170S960 40 1080 90S1190 260 1100 325"/>
 <g class="bob"><path d="M-24 4H25L17 18H-17Z" fill="#5A3D1A"/><path d="M-3 4V-32" stroke="#5A3D1A" stroke-width="2.5"/><path d="M0-29Q21-14 1 1Z M-6-25Q-23-10-6 1Z" fill="#FBF4E0" stroke="#5A3D1A" stroke-width="1.6"/><path d="M-3-32L-15-37L-3-42Z" fill="#A5301D"/></g></g>
 <text x="62" y="70" font-family="Georgia,serif" font-style="italic" font-size="20" fill="#7A5A2E">Here lies a treasure that was never found</text>
-<text x="58" y="180" font-family="Cinzel,Georgia,'Times New Roman',serif" font-weight="700" font-size="104" textLength="226" lengthAdjust="spacingAndGlyphs" fill="#8F2C1A">404</text>
-<path class="strike" d="M46 146H298" stroke="#3B2714" stroke-width="9"/>
+<text x="58" y="158" font-family="Cinzel,Georgia,'Times New Roman',serif" font-weight="700" font-size="104" textLength="226" lengthAdjust="spacingAndGlyphs" fill="#8F2C1A">404</text>
+<path class="strike" d="M46 142H298" stroke="#3B2714" stroke-width="9"/>
 <g class="up d1"><text x="58" y="246" font-family="Cinzel,Georgia,'Times New Roman',serif" font-weight="700" font-size="62" textLength="400" lengthAdjust="spacingAndGlyphs" fill="#3B2714">TREASURE</text></g>
 <g class="up d2"><text x="58" y="312" font-family="Cinzel,Georgia,'Times New Roman',serif" font-weight="700" font-size="62" textLength="450" lengthAdjust="spacingAndGlyphs" fill="#3B2714">NOT FOUND</text></g>
 <g class="up d3"><text x="62" y="358" font-family="Georgia,serif" font-style="italic" font-weight="700" font-size="23" fill="#7A5A2E">Ten trials. Ten crews. One treasure chest.</text></g>
