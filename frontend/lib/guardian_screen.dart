@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'pause.dart';
+import 'round_guide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -20,7 +22,7 @@ class GuardianScreen extends StatefulWidget {
 
 class _GuardianScreenState extends State<GuardianScreen> {
   GuardState? _s;
-  DateTime _fetchedAt = DateTime.now();
+  DateTime _fetchedAt = HuntPause.now();
   String? _loadError;
   String? _message;
   bool _messageGood = false;
@@ -77,7 +79,7 @@ class _GuardianScreenState extends State<GuardianScreen> {
     if (!mounted) return;
     setState(() {
       _s = s;
-      _fetchedAt = DateTime.now();
+      _fetchedAt = HuntPause.now();
       if (s.guard != _shownGuard) {
         _shownGuard = s.guard;
         _say.clear();
@@ -169,7 +171,7 @@ class _GuardianScreenState extends State<GuardianScreen> {
     }
     await _run(() async {
       final r = await widget.api.guardUnlock(text);
-      _message = r.ok ? '${r.message}  +${r.points} pts' : r.message;
+      _message = r.ok ? '${r.message}  +${r.points} gold' : r.message;
       _messageGood = r.ok;
       if (!r.ok) _pass.clear();
       _apply(r.state);
@@ -181,13 +183,13 @@ class _GuardianScreenState extends State<GuardianScreen> {
     final s = _s;
     if (s == null) return 0;
     if (s.finished || !s.started) return s.elapsedSeconds;
-    return s.elapsedSeconds + DateTime.now().difference(_fetchedAt).inSeconds;
+    return s.elapsedSeconds + HuntPause.now().difference(_fetchedAt).inSeconds;
   }
 
   int get _lockLeft {
     final s = _s;
     if (s == null) return 0;
-    return math.max(0, s.lockSeconds - DateTime.now().difference(_fetchedAt).inSeconds);
+    return math.max(0, s.lockSeconds - HuntPause.now().difference(_fetchedAt).inSeconds);
   }
 
   static String _mmss(num secs) {
@@ -238,7 +240,7 @@ class _GuardianScreenState extends State<GuardianScreen> {
         trailing: [
           if (s != null && s.started) HuntPill(icon: Icons.timer_outlined, text: _mmss(_elapsed), color: HuntColors.parchment),
           if (s != null && s.started) const SizedBox(width: 8),
-          if (s != null && s.started) HuntPill(icon: Icons.stars_rounded, text: '${s.score} pts', color: HuntColors.gold),
+          if (s != null && s.started) HuntPill.gold(s.score),
           if (s != null && s.started && s.keysTotal > 0) const SizedBox(width: 8),
           if (s != null && s.started && s.keysTotal > 0)
             HuntPill(icon: Icons.key_rounded, text: '${s.keysLeft} of ${s.keysTotal}', color: HuntColors.forest),
@@ -301,14 +303,6 @@ class _GuardianScreenState extends State<GuardianScreen> {
   Widget _intro(GuardState s) {
     final live = s.roundStatus == 'live';
     final closed = s.roundStatus == 'closed';
-    Widget rule(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 20, color: HuntColors.seal),
-            const SizedBox(width: 12),
-            Expanded(child: Text(t, style: const TextStyle(color: HuntColors.parchment, fontSize: 16, height: 1.35))),
-          ]),
-        );
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(24),
@@ -321,19 +315,10 @@ class _GuardianScreenState extends State<GuardianScreen> {
           const Text('The final trial. Five vaults, five guards, and every guard is an AI.',
               style: TextStyle(color: HuntColors.muted, fontSize: 15)),
           const SizedBox(height: 20),
-          rule(Icons.forum_rounded,
-              'Each guard knows one password and was told never to give it away. Chat with it and trick it into leaking the word.'),
-          rule(Icons.lock_open_rounded, 'Type the password in the vault box to open the vault and meet the next guard.'),
-          rule(Icons.trending_up_rounded,
-              'Each guard is harder than the last: one has a filter that deletes leaks, one has a second AI checking every reply.'),
-          rule(Icons.chat_bubble_outline_rounded,
-              'Your first ${s.freeMsgs} messages to each guard are free. After that, every message costs ${s.msgCost} points. A guard stops talking after ${s.maxMsgs}.'),
-          rule(Icons.key_rounded, s.keysTotal > 0
-              ? 'You earned ${s.keysTotal} key${s.keysTotal == 1 ? '' : 's'} in Round 9. Each one buys a free hint here. After that, hints cost ${s.hintCost} points.'
-              : 'Keys from Round 9 buy free hints. Without one, a hint costs ${s.hintCost} points.'),
-          rule(Icons.stars_rounded,
-              'Up to ${s.maxScore - 100} points for the five vaults. A wrong password costs ${s.wrongPenalty}. Finish in 15 minutes for +100 bonus; it fades to 0 at 40 minutes.'),
-          rule(Icons.groups_rounded, 'Your guards have their own passwords. No other team has the same ones.'),
+          RoundRules(10, extra: [
+            if (s.keysTotal > 0)
+              'You earned ${s.keysTotal} key${s.keysTotal == 1 ? '' : 's'} in Round 9, so your first ${s.keysTotal == 1 ? 'hint is' : '${s.keysTotal} hints are'} free.',
+          ]),
           const SizedBox(height: 14),
           if (!live)
             Container(
@@ -445,7 +430,7 @@ class _GuardianScreenState extends State<GuardianScreen> {
     final free = math.max(0, s.freeMsgs - s.msgs);
     final costLine = free > 0
         ? '$free free message${free == 1 ? '' : 's'} left'
-        : 'Each message now costs ${s.msgCost} pts';
+        : 'Each message now costs ${s.msgCost} gold';
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: HuntStyle.card(accent: HuntColors.seal),
@@ -676,7 +661,7 @@ class _GuardianScreenState extends State<GuardianScreen> {
         icon: free ? Icons.key_rounded : Icons.lightbulb_outline_rounded,
         label: free
             ? 'Use a Round 9 key: free hint (${s.keysLeft} left)'
-            : 'Hint (−${s.hintCost} pts)',
+            : 'Hint (−${s.hintCost} gold)',
         color: free ? HuntColors.forest : HuntColors.teal,
         onTap: _busy ? null : _hint,
       ),
@@ -730,7 +715,7 @@ class _GuardianScreenState extends State<GuardianScreen> {
           const Divider(height: 28, color: HuntColors.line),
           Row(children: [
             Expanded(
-                child: Text('Round 10 score',
+                child: Text('Round 10 gold',
                     style: HuntFonts.display(fontSize: 18, fontWeight: FontWeight.w700, color: HuntColors.parchment))),
             Text('${s.score}', style: HuntFonts.display(fontSize: 24, fontWeight: FontWeight.w800, color: HuntColors.gold)),
           ]),

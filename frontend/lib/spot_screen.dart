@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'pause.dart';
+import 'round_guide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -19,7 +21,7 @@ class SpotScreen extends StatefulWidget {
 
 class _SpotScreenState extends State<SpotScreen> {
   SpotState? _s;
-  DateTime _fetchedAt = DateTime.now();
+  DateTime _fetchedAt = HuntPause.now();
   String? _loadError;
   String? _message;
   bool _messageGood = false;
@@ -70,7 +72,7 @@ class _SpotScreenState extends State<SpotScreen> {
     if (!mounted) return;
     setState(() {
       _s = s;
-      _fetchedAt = DateTime.now();
+      _fetchedAt = HuntPause.now();
       if (s.plate != _shownPlate) {
         _shownPlate = s.plate;
         _answer.clear();
@@ -138,7 +140,7 @@ class _SpotScreenState extends State<SpotScreen> {
     }
     await _run(() async {
       final r = await widget.api.spotAnswer(text.isEmpty ? 'skip' : text);
-      _message = r.ok ? '${r.message}  +${r.points} pts' : r.message;
+      _message = r.ok ? '${r.message}  +${r.points} gold' : r.message;
       _messageGood = r.ok;
       _apply(r.state);
     });
@@ -149,13 +151,13 @@ class _SpotScreenState extends State<SpotScreen> {
     final s = _s;
     if (s == null) return 0;
     if (s.finished || !s.started) return s.elapsedSeconds;
-    return s.elapsedSeconds + DateTime.now().difference(_fetchedAt).inSeconds;
+    return s.elapsedSeconds + HuntPause.now().difference(_fetchedAt).inSeconds;
   }
 
   int get _lockLeft {
     final s = _s;
     if (s == null) return 0;
-    return math.max(0, s.lockSeconds - DateTime.now().difference(_fetchedAt).inSeconds);
+    return math.max(0, s.lockSeconds - HuntPause.now().difference(_fetchedAt).inSeconds);
   }
 
   static String _mmss(num secs) {
@@ -208,7 +210,7 @@ class _SpotScreenState extends State<SpotScreen> {
         trailing: [
           if (s != null && s.started) _pill(Icons.timer_outlined, _mmss(_elapsed), HuntColors.parchment),
           if (s != null && s.started) const SizedBox(width: 8),
-          if (s != null && s.started) _pill(Icons.stars_rounded, '${s.score} pts', HuntColors.gold),
+          if (s != null && s.started) HuntPill.gold(s.score),
         ],
       );
 
@@ -273,15 +275,6 @@ class _SpotScreenState extends State<SpotScreen> {
   Widget _intro(SpotState s) {
     final live = s.roundStatus == 'live';
     final closed = s.roundStatus == 'closed';
-    Widget rule(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 20, color: HuntColors.seal),
-            const SizedBox(width: 12),
-            Expanded(
-                child: Text(t, style: const TextStyle(color: HuntColors.parchment, fontSize: 16, height: 1.35))),
-          ]),
-        );
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(24),
@@ -295,17 +288,7 @@ class _SpotScreenState extends State<SpotScreen> {
           const Text('Three plates. Each hides something in plain sight. Look closer than you think you need to.',
               style: TextStyle(color: HuntColors.muted, fontSize: 15)),
           const SizedBox(height: 20),
-          rule(Icons.compare_rounded,
-              'Plate 1: two desk photos hide 8 differences. Tap them in the lower photo. Some hide a letter, some are decoys.'),
-          rule(Icons.visibility_outlined,
-              'Plate 2: a message is buried in the picture. Something you already hold unlocks it.'),
-          rule(Icons.change_history_rounded, 'Plate 3: a crowded field. Count carefully, and only what matters.'),
-          rule(Icons.group_off_rounded, 'Your team has its own images. No other team sees your plates.'),
-          rule(Icons.zoom_in_rounded, 'Pinch or scroll to zoom into any picture. Zoom is your friend.'),
-          rule(Icons.stars_rounded,
-              'Up to ${s.maxScore - 100} points over the 3 plates. Hints cost 10 then 20. Each wrong answer costs 2, each wrong tap costs 1.'),
-          rule(Icons.bolt_rounded, 'Finish in 18 minutes for +100 bonus. It fades to 0 at 45 minutes.'),
-          rule(Icons.timer_off_outlined, '5 wrong answers, or 10 empty taps, in a row lock you out for 20 seconds.'),
+          const RoundRules(2),
           const SizedBox(height: 14),
           if (!live)
             Container(
@@ -423,7 +406,7 @@ class _SpotScreenState extends State<SpotScreen> {
                   textAlign: TextAlign.center,
                   style: HuntFonts.display(
                       fontSize: 14, color: p.status == 'locked' ? HuntColors.muted : HuntColors.parchment)),
-              Text(p.status == 'solved' ? '${names[p.k - 1]}  ·  ${p.points} pts' : names[p.k - 1],
+              Text(p.status == 'solved' ? '${names[p.k - 1]}  ·  ${p.points} gold' : names[p.k - 1],
                   textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -592,7 +575,7 @@ class _SpotScreenState extends State<SpotScreen> {
                 foregroundColor: HuntColors.gold,
                 side: const BorderSide(color: HuntColors.gold),
               ),
-              child: Text('Get hint (−${s.nextHintCost} pts)'),
+              child: Text('Get hint (−${s.nextHintCost} gold)'),
             )
           else
             const Text('No hints left', style: TextStyle(color: HuntColors.muted, fontSize: 14)),
@@ -649,20 +632,20 @@ class _SpotScreenState extends State<SpotScreen> {
         Text('Round 2 complete',
             style: HuntFonts.display(fontSize: 26, fontWeight: FontWeight.w800, color: HuntColors.parchment)),
         const SizedBox(height: 6),
-        Text('${s.score} of ${s.maxScore} points  ·  ${_mmss(s.elapsedSeconds)}',
+        Text('${s.score} of ${s.maxScore} gold coins  ·  ${_mmss(s.elapsedSeconds)}',
             style: const TextStyle(color: HuntColors.parchment, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 18),
         for (final p in s.plates)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Text('Plate ${p.k}:  ${p.points} pts', style: const TextStyle(color: HuntColors.muted)),
+            child: Text('Plate ${p.k}:  ${p.points} gold', style: const TextStyle(color: HuntColors.muted)),
           ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Text('Speed bonus:  ${s.bonus} pts', style: const TextStyle(color: HuntColors.muted)),
+          child: Text('Speed bonus:  ${s.bonus} gold', style: const TextStyle(color: HuntColors.muted)),
         ),
         const SizedBox(height: 14),
-        const Text('Your score is on the leaderboard. Go back to the map to reveal the next trial.',
+        const Text('Your gold is on the leaderboard. Go back to the map to reveal the next trial.',
             textAlign: TextAlign.center, style: TextStyle(color: HuntColors.parchment, height: 1.4)),
       ]),
     );

@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'entrance_screen.dart';
 import 'keys_phone_screen.dart';
+import 'pause_layer.dart';
+import 'rival_layer.dart';
 import 'sabotage_layer.dart';
+import 'termination_layer.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'winner_reveal.dart';
@@ -40,6 +43,7 @@ class CipherHuntApp extends StatelessWidget {
     final text = HuntFonts.bodyTheme(base.textTheme).apply(bodyColor: HuntColors.parchment, displayColor: HuntColors.parchment);
 
     return MaterialApp(
+      navigatorKey: TerminationLayer.navigator,
       title: '4̶0̶4̶ : TREASURE NOT FOUND · EST Treasure Hunt 2026',
       debugShowCheckedModeBanner: false,
       theme: base.copyWith(
@@ -145,10 +149,17 @@ class CipherHuntApp extends StatelessWidget {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
         ),
       ),
-      // Round 7 sabotage lands on every screen of a logged-in team.
+      // Round 7 sabotage lands on every screen of a logged-in team. A pause or an
+      // announcement from the organisers covers all of that, and a terminated
+      // team sees nothing but that it is out.
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(HuntFonts.bodyScale)),
-        child: WinnerLayer(child: SabotageLayer(child: child ?? const SizedBox.shrink())),
+        child: TerminationLayer(
+          child: PauseLayer(
+            seatPhone: _seatKey != null,
+            child: WinnerLayer(child: RivalLayer(child: SabotageLayer(child: child ?? const SizedBox.shrink()))),
+          ),
+        ),
       ),
       // Round 9 phones open /?seat=CODE from the QR on their team's laptop: no login, just their card.
       home: _seatKey == null ? const EntranceScreen() : KeysPhoneScreen(seatKey: _seatKey!),

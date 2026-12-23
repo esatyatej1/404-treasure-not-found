@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'pause.dart';
+import 'round_guide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -21,7 +23,7 @@ class _VaultScreenState extends State<VaultScreen> {
   static const _alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
   VaultState? _s;
-  DateTime _fetchedAt = DateTime.now();
+  DateTime _fetchedAt = HuntPause.now();
   String? _loadError;
   String? _message;
   bool _messageGood = false;
@@ -72,7 +74,7 @@ class _VaultScreenState extends State<VaultScreen> {
     if (!mounted) return;
     setState(() {
       _s = s;
-      _fetchedAt = DateTime.now();
+      _fetchedAt = HuntPause.now();
       if (s.step != _shownStep) {
         _shownStep = s.step;
         _answer.clear();
@@ -143,7 +145,7 @@ class _VaultScreenState extends State<VaultScreen> {
     }
     await _run(() async {
       final r = await widget.api.vaultAnswer(text);
-      _message = r.ok ? '${r.message}  +${r.points} pts' : r.message;
+      _message = r.ok ? '${r.message}  +${r.points} gold' : r.message;
       _messageGood = r.ok;
       _apply(r.state);
     });
@@ -154,13 +156,13 @@ class _VaultScreenState extends State<VaultScreen> {
     final s = _s;
     if (s == null) return 0;
     if (s.finished || !s.started) return s.elapsedSeconds;
-    return s.elapsedSeconds + DateTime.now().difference(_fetchedAt).inSeconds;
+    return s.elapsedSeconds + HuntPause.now().difference(_fetchedAt).inSeconds;
   }
 
   int get _lockLeft {
     final s = _s;
     if (s == null) return 0;
-    return math.max(0, s.lockSeconds - DateTime.now().difference(_fetchedAt).inSeconds);
+    return math.max(0, s.lockSeconds - HuntPause.now().difference(_fetchedAt).inSeconds);
   }
 
   static String _mmss(num secs) {
@@ -213,7 +215,7 @@ class _VaultScreenState extends State<VaultScreen> {
         trailing: [
           if (s != null && s.started) _pill(Icons.timer_outlined, _mmss(_elapsed), HuntColors.parchment),
           if (s != null && s.started) const SizedBox(width: 8),
-          if (s != null && s.started) _pill(Icons.stars_rounded, '${s.score} pts', HuntColors.gold),
+          if (s != null && s.started) HuntPill.gold(s.score),
         ],
       );
 
@@ -278,15 +280,6 @@ class _VaultScreenState extends State<VaultScreen> {
   Widget _intro(VaultState s) {
     final live = s.roundStatus == 'live';
     final closed = s.roundStatus == 'closed';
-    Widget rule(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 20, color: HuntColors.seal),
-            const SizedBox(width: 12),
-            Expanded(
-                child: Text(t, style: const TextStyle(color: HuntColors.parchment, fontSize: 16, height: 1.35))),
-          ]),
-        );
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(24),
@@ -300,16 +293,7 @@ class _VaultScreenState extends State<VaultScreen> {
           const Text('Climb a ladder of ciphers, then crack the vault it leads to.',
               style: TextStyle(color: HuntColors.muted, fontSize: 15)),
           const SizedBox(height: 20),
-          rule(Icons.stairs_rounded,
-              'The ladder: 5 encrypted words, each a different cipher. Some answers are keys for the next rung.'),
-          rule(Icons.lock_outline_rounded,
-              'The vault: 4 locks. A number dial, word wheels, a symbol order, then a master code. Your ladder answers are the clues.'),
-          rule(Icons.edit_note_rounded, 'Keep a pen and paper close. You will want to write things down.'),
-          rule(Icons.group_off_rounded, 'Your team has its own words and riddles. No other team has the same ones.'),
-          rule(Icons.stars_rounded,
-              'Up to ${s.maxScore - 100} points over 9 steps. Hints cost points, and each wrong answer costs 2.'),
-          rule(Icons.bolt_rounded, 'Finish in 20 minutes for +100 bonus. It fades to 0 at 50 minutes.'),
-          rule(Icons.timer_off_outlined, '5 wrong answers in a row lock you out for 20 seconds.'),
+          const RoundRules(3),
           const SizedBox(height: 14),
           if (!live)
             Container(
@@ -598,7 +582,7 @@ class _VaultScreenState extends State<VaultScreen> {
                 foregroundColor: HuntColors.gold,
                 side: const BorderSide(color: HuntColors.gold),
               ),
-              child: Text('Get hint (−${s.nextHintCost} pts)'),
+              child: Text('Get hint (−${s.nextHintCost} gold)'),
             )
           else
             const Text('No hints left', style: TextStyle(color: HuntColors.muted, fontSize: 14)),
@@ -666,20 +650,20 @@ class _VaultScreenState extends State<VaultScreen> {
         Text('Round 3 complete',
             style: HuntFonts.display(fontSize: 26, fontWeight: FontWeight.w800, color: HuntColors.parchment)),
         const SizedBox(height: 6),
-        Text('${s.score} of ${s.maxScore} points  ·  ${_mmss(s.elapsedSeconds)}',
+        Text('${s.score} of ${s.maxScore} gold coins  ·  ${_mmss(s.elapsedSeconds)}',
             style: const TextStyle(color: HuntColors.parchment, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 18),
         for (final p in s.steps)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Text('${_names['${p.k}']}:  ${p.points} pts', style: const TextStyle(color: HuntColors.muted)),
+            child: Text('${_names['${p.k}']}:  ${p.points} gold', style: const TextStyle(color: HuntColors.muted)),
           ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Text('Speed bonus:  ${s.bonus} pts', style: const TextStyle(color: HuntColors.muted)),
+          child: Text('Speed bonus:  ${s.bonus} gold', style: const TextStyle(color: HuntColors.muted)),
         ),
         const SizedBox(height: 14),
-        const Text('Your score is on the leaderboard. Go back to the map to reveal the next trial.',
+        const Text('Your gold is on the leaderboard. Go back to the map to reveal the next trial.',
             textAlign: TextAlign.center, style: TextStyle(color: HuntColors.parchment, height: 1.4)),
       ]),
     );

@@ -36,16 +36,14 @@ import json
 import random
 import secrets
 import sqlite3
-import time
 from contextlib import closing
-from datetime import datetime, timezone
 from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import rapid, sequence
+from . import gameclock, rapid, sequence, termination
 
 ROUND_NO = 7
 DURATION_S = 600            # each team's market is open 10 minutes
@@ -72,7 +70,7 @@ ITEMS = {
     "flip": ("Flip", 3, "attack", 45, "Their screen turns upside down for 45 s."),
     "reverse": ("Reverse", 3, "attack", 20, "Their screen is mirrored left to right for 20 s."),
     "blackout": ("Blackout", 4, "attack", 20, "Their screen goes dark except for a small torch, 20 s."),
-    "steal": ("Steal", 6, "attack", 0, f"Take up to {STEAL_POINTS} points from them. Only {STEAL_MAX} steals per team."),
+    "steal": ("Steal", 6, "attack", 0, f"Take up to {STEAL_POINTS} gold coins from them. Only {STEAL_MAX} steals per team."),
     "shield": ("Shield", 4, "defence", 90, "Blocks the next attack on you. Lasts 90 s."),
     "mirror": ("Mirror", 6, "defence", 60, "Bounces the next attack back at the sender. Lasts 60 s."),
 }
@@ -82,7 +80,7 @@ TESTERS = ("admin", "test1", "test2", "test3", "test4")
 
 def _clock() -> float:
     """Steady clock (never jumps when WSL corrects its wall clock)."""
-    return time.monotonic()
+    return gameclock.mono()
 
 
 def _ms(a: float, b: float) -> int:
@@ -91,7 +89,7 @@ def _ms(a: float, b: float) -> int:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return gameclock.now().isoformat()
 
 
 def _make_job(tier: str) -> dict:
@@ -205,10 +203,11 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
 
     def _targets(conn, code: str, now: float) -> list[dict]:
         tester = _is_tester(conn, code)
+        out_of_hunt = termination.codes(conn)
         out = []
         for t in conn.execute("SELECT code, name, LOWER(COALESCE(username,'')) AS u FROM teams "
                               "WHERE code<>? ORDER BY name", (code,)).fetchall():
-            if (t["u"] in TESTERS) != tester:
+            if (t["u"] in TESTERS) != tester or t["code"] in out_of_hunt:
                 continue
             f = _fx_read(conn, t["code"])
             cool = 0
@@ -360,7 +359,7 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             mt = _open(conn, team.code)
             now = _clock()
             if mt["coins"] < cost:
-                raise HTTPException(409, f"{name} costs {cost} coins. You have {mt['coins']}.")
+                raise HTTPException(409, f"{name} costs {cost} silver. You have {mt['coins']}.")
             if _frozen(conn, team.code, now):
                 raise HTTPException(409, "You are FROZEN. The market won't serve you yet.")
             me = team.code
@@ -404,7 +403,7 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             else:
                 amount = _apply(conn, target, req.item, now, gainer=me)
                 _log(conn, now, me, target, req.item, "hit", amount)
-                msg = (f"You stole {amount} points from {tname}!" if req.item == "steal"
+                msg = (f"You stole {amount} gold coins from {tname}!" if req.item == "steal"
                        else f"{name} hit {tname}!")
                 result = "hit"
             return {"result": result, "message": msg, "state": _state(conn, me)}
@@ -597,7 +596,7 @@ th{color:#8a93a8;font-weight:600;font-size:12px;letter-spacing:1px;text-transfor
 <span id=st class=pill>unknown</span>
 <button onclick="setRound('live')">Open round 7</button><button onclick="setRound('closed')">Close round 7</button></div>
 <div id=err class=err></div>
-<table><thead><tr><th>Team</th><th>Code</th><th>Time left</th><th>Jobs</th><th>Coins</th><th>Points</th><th></th></tr></thead><tbody id=rows></tbody></table>
+<table><thead><tr><th>Team</th><th>Code</th><th>Time left</th><th>Jobs</th><th>Silver</th><th>Gold</th><th></th></tr></thead><tbody id=rows></tbody></table>
 <h2>Attack log</h2><div id=feed></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -618,7 +617,7 @@ async function load(){
     $('st').textContent='round 7: '+d.round_status;$('st').className='pill '+(d.round_status==='live'?'live':'');
     $('rows').innerHTML=d.teams.map(t=>'<tr><td>'+esc(t.team_name)+'</td><td>'+t.code+'</td><td>'+(!t.started?'not started':t.finished?'finished':mmss(t.remaining_ms))+
       '</td><td>'+t.solved+' right, '+t.wrong+' wrong</td><td>'+t.coins+'</td><td>'+t.points+'</td><td>'+(t.started?'<button onclick="reset(\\''+t.code+'\\')">Reset</button>':'')+'</td></tr>').join('');
-    $('feed').innerHTML=d.feed.map(f=>'<div class='+f.result+'>'+esc(f.at.slice(11,19))+'  '+esc(f.attacker_name)+' &rarr; '+esc(f.target_name)+': '+f.item+' ('+f.result+(f.amount?', '+f.amount+' pts':'')+')</div>').join('')||'<p>No attacks yet.</p>';
+    $('feed').innerHTML=d.feed.map(f=>'<div class='+f.result+'>'+esc(f.at.slice(11,19))+'  '+esc(f.attacker_name)+' &rarr; '+esc(f.target_name)+': '+f.item+' ('+f.result+(f.amount?', '+f.amount+' gold':'')+')</div>').join('')||'<p>No attacks yet.</p>';
   }catch(e){$('err').textContent=e.message}
 }
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}

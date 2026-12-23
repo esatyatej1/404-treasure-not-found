@@ -23,24 +23,6 @@ void storeRemove(String key) {
   } catch (_) {}
 }
 
-/// The sticker code in the page address (?scan=CODE), if any.
-String? scanCodeInAddress() {
-  final code = Uri.base.queryParameters['scan']?.trim().toUpperCase();
-  return (code == null || code.isEmpty) ? null : code;
-}
-
-/// Removes ?scan=CODE from the address bar so a reload does not scan again.
-void clearScanFromAddress() {
-  try {
-    final u = Uri.base;
-    final q = Map<String, String>.from(u.queryParameters)..remove('scan');
-    final clean = u.replace(queryParameters: q.isEmpty ? null : q);
-    var s = clean.toString();
-    if (q.isEmpty && s.endsWith('?')) s = s.substring(0, s.length - 1);
-    web.window.history.replaceState(null, '', s);
-  } catch (_) {}
-}
-
 /// Saves bytes as a file download.
 void downloadFile(String name, List<int> bytes, String mime) {
   final blob = web.Blob([Uint8List.fromList(bytes).toJS].toJS, web.BlobPropertyBag(type: mime));

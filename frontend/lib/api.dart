@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'final_call.dart';
+import 'pause.dart';
+import 'rival_news.dart';
 import 'store.dart';
 
 /// Talks to the Cipher Hunt backend (FastAPI in WSL, port 8000).
@@ -47,15 +50,12 @@ class HuntApi {
   }
 
   /// Logged-in session. On the web it is also kept in localStorage, so a
-  /// Ghost Signal QR scan (which opens a new tab) is still logged in.
+  /// reload or a new tab is still logged in.
   static String? token;
   static Team? me;
   static String? myUsername;
   static bool get isAdmin => (myUsername ?? '').toLowerCase() == 'admin';
   static bool get isTester => const {'admin', 'test1', 'test2', 'test3', 'test4'}.contains((myUsername ?? '').toLowerCase());
-
-  /// Sticker code from a QR scan link (?scan=CODE), waiting to be sent.
-  static String? pendingScan = scanCodeInAddress();
 
   static const _kToken = 'cipher_token', _kUser = 'cipher_user';
 
@@ -151,15 +151,64 @@ class HuntApi {
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
+  /// A team's move. While the organisers have the game paused the server refuses
+  /// it (423); the move then waits here and is sent when they resume, so nothing
+  /// a team did in the last second before the pause is lost.
+  Future<http.Response> _post(Uri uri, Object? body, int seconds, {bool hold = true}) async {
+    final who = token;
+    while (true) {
+      final res = await http
+          .post(uri, headers: _auth, body: body == null ? null : jsonEncode(body))
+          .timeout(Duration(seconds: seconds));
+      if (res.statusCode != 423) return res;
+      await HuntPause.refresh(this);
+      if (!hold) throw const GamePausedException();
+      if (!HuntPause.paused) await Future<void>.delayed(const Duration(milliseconds: 500));
+      await HuntPause.whenRunning();
+      if (token != who) return res; // logged out or changed team meanwhile
+    }
+  }
+
+  // --------------------------------------------- pause and announcements
+  /// Public: every screen asks this, logged in or not.
+  Future<Broadcast> broadcast() async {
+    final res = await http.get(Uri.parse('$base/api/broadcast')).timeout(const Duration(seconds: 5));
+    if (res.statusCode != 200) throw ApiException('Server said ${res.statusCode}');
+    return Broadcast.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Which teams have finished which rounds, for the logged-in team's banners.
+  Future<RivalNews> rivals() async {
+    final res = await http
+        .get(Uri.parse('$base/api/rivals'), headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 5));
+    if (res.statusCode != 200) throw ApiException('Server said ${res.statusCode}');
+    return RivalNews.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Have the organisers thrown the logged-in team out?
+  Future<Termination> termination() async {
+    final res = await http
+        .get(Uri.parse('$base/api/me/termination'), headers: {'Authorization': 'Bearer $token'})
+        .timeout(const Duration(seconds: 5));
+    if (res.statusCode != 200) throw ApiException('Server said ${res.statusCode}');
+    return Termination.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Organisers only. Each stops the game for everyone until [adminResume].
+  Future<void> adminPause({String message = ''}) async =>
+      HuntPause.apply(Broadcast.fromJson(await _adminCall('POST', '/api/admin/pause', body: {'message': message})));
+  Future<void> adminAnnounce(String message, {String title = ''}) async => HuntPause.apply(
+      Broadcast.fromJson(await _adminCall('POST', '/api/admin/announce', body: {'title': title, 'message': message})));
+  Future<void> adminResume() async =>
+      HuntPause.apply(Broadcast.fromJson(await _adminCall('POST', '/api/admin/resume')));
+
   Future<WhisperState> _whisper(String method, String path, {Object? body}) async {
     final uri = Uri.parse('$base$path');
     final http.Response res;
     if (method == 'GET') {
       res = await http.get(uri, headers: _auth).timeout(const Duration(seconds: 8));
     } else {
-      res = await http
-          .post(uri, headers: _auth, body: body == null ? null : jsonEncode(body))
-          .timeout(const Duration(seconds: 8));
+      res = await _post(uri, body, 8);
     }
     final json = res.body.isEmpty ? null : jsonDecode(res.body);
     if (res.statusCode != 200) throw ApiException(_detail(json, res.statusCode));
@@ -172,10 +221,7 @@ class HuntApi {
   Future<WhisperState> whisperHint() => _whisper('POST', '/api/whisper/hint');
 
   Future<WhisperAnswer> whisperAnswer(String answer) async {
-    final res = await http
-        .post(Uri.parse('$base/api/whisper/answer'),
-            headers: _auth, body: jsonEncode({'answer': answer}))
-        .timeout(const Duration(seconds: 8));
+    final res = await _post(Uri.parse('$base/api/whisper/answer'), {'answer': answer}, 8);
     final json = res.body.isEmpty ? null : jsonDecode(res.body);
     if (res.statusCode != 200) throw ApiException(_detail(json, res.statusCode));
     return WhisperAnswer.fromJson(json as Map<String, dynamic>);
@@ -185,15 +231,13 @@ class HuntApi {
   String whisperAudioUrl(int clue) => '$base/api/whisper/audio/$clue?token=$token';
 
   // ------------------------------------------- Round 2: Hidden Clue Images
-  Future<Map<String, dynamic>> _spotCall(String method, String path, {Object? body, int seconds = 8}) async {
+  Future<Map<String, dynamic>> _spotCall(String method, String path, {Object? body, int seconds = 8, bool hold = true}) async {
     final uri = Uri.parse('$base$path');
     final http.Response res;
     if (method == 'GET') {
       res = await http.get(uri, headers: _auth).timeout(Duration(seconds: seconds));
     } else {
-      res = await http
-          .post(uri, headers: _auth, body: body == null ? null : jsonEncode(body))
-          .timeout(Duration(seconds: seconds));
+      res = await _post(uri, body, seconds, hold: hold);
     }
     final json = res.body.isEmpty ? null : jsonDecode(res.body);
     if (res.statusCode != 200) throw ApiException(_detail(json, res.statusCode));
@@ -240,8 +284,11 @@ class HuntApi {
   Future<RapidState> rapidAdminSet(int n) async =>
       RapidState.fromJson(await _spotCall('POST', '/api/rapid/admin/set/$n'));
   Future<RapidNext> rapidNext() async => RapidNext.fromJson(await _spotCall('POST', '/api/rapid/next'));
+  /// No choice = this device thinks time ran out. If the game was paused by
+  /// then there is time left after all, so that is never held: it throws
+  /// [GamePausedException] and the screen carries on with the question.
   Future<RapidVerdict> rapidAnswer(int idx, String? choice) async =>
-      RapidVerdict.fromJson(await _spotCall('POST', '/api/rapid/answer', body: {'idx': idx, 'choice': choice}));
+      RapidVerdict.fromJson(await _spotCall('POST', '/api/rapid/answer', body: {'idx': idx, 'choice': choice}, hold: choice != null));
 
   // --------------------------------------------------- Round 6: Shadow Lab
   Future<ShadowState> shadowState() async => ShadowState.fromJson(await _spotCall('GET', '/api/shadow/state'));
@@ -250,7 +297,7 @@ class HuntApi {
       ShadowState.fromJson(await _spotCall('POST', '/api/shadow/admin/set/$n'));
   Future<ShadowNext> shadowNext() async => ShadowNext.fromJson(await _spotCall('POST', '/api/shadow/next'));
   Future<ShadowVerdict> shadowAnswer(int idx, String? choice) async =>
-      ShadowVerdict.fromJson(await _spotCall('POST', '/api/shadow/answer', body: {'idx': idx, 'choice': choice}));
+      ShadowVerdict.fromJson(await _spotCall('POST', '/api/shadow/answer', body: {'idx': idx, 'choice': choice}, hold: choice != null));
 
   // ------------------------------------------------- Round 7: Black Market
   Future<MarketState> marketState() async => MarketState.fromJson(await _spotCall('GET', '/api/market/state'));
@@ -273,6 +320,8 @@ class HuntApi {
       GhostState.fromJson(await _spotCall('POST', '/api/ghost/admin/set/$n'));
   Future<GhostReply> ghostScan(String code) async =>
       GhostReply.fromJson(await _spotCall('POST', '/api/ghost/scan', body: {'code': code}));
+  Future<GhostReply> ghostSeal(String word) async =>
+      GhostReply.fromJson(await _spotCall('POST', '/api/ghost/seal', body: {'word': word}));
   Future<GhostReply> ghostFinal(List<String> words) async =>
       GhostReply.fromJson(await _spotCall('POST', '/api/ghost/final', body: {'words': words}));
   Future<GhostReply> ghostAdminSkip() async => GhostReply.fromJson(await _spotCall('POST', '/api/ghost/admin/skip'));
@@ -297,6 +346,7 @@ class HuntApi {
   Future<Map<String, dynamic>> keysPhone(String key) async {
     final res = await http.get(Uri.parse('$base/api/keys/phone/$key')).timeout(const Duration(seconds: 8));
     final json = res.body.isEmpty ? null : jsonDecode(res.body);
+    if (res.statusCode == 403) throw TerminatedException(_detail(json, res.statusCode));
     if (res.statusCode != 200) throw ApiException(_detail(json, res.statusCode));
     return json as Map<String, dynamic>;
   }
@@ -342,6 +392,14 @@ class HuntApi {
       ((await _adminCall('GET', '/api/admin/console/$round/answers/$set'))['items'] as List)
           .cast<Map<String, dynamic>>();
 
+  /// Rounds 1 to 10 with every set's answers: {number, name, sets: {"1": [items]}, error}.
+  Future<List<Map<String, dynamic>>> adminAnswerBook() async =>
+      ((await _adminCall('GET', '/api/admin/answers'))['rounds'] as List).cast<Map<String, dynamic>>();
+
+  /// Every team's current round, its set in each round, and its live answers.
+  Future<List<Map<String, dynamic>>> adminPlaying() async =>
+      ((await _adminCall('GET', '/api/admin/playing'))['teams'] as List).cast<Map<String, dynamic>>();
+
   /// status: upcoming, live or closed.
   Future<void> adminSetRoundStatus(int round, String status) =>
       _adminCall('PUT', '/api/admin/rounds/$round', body: {'status': status});
@@ -349,17 +407,38 @@ class HuntApi {
   /// Starts the hunt (opens every round; teams go through them in order) or ends it.
   Future<void> adminHunt({required bool start}) => _adminCall('POST', '/api/admin/hunt/${start ? 'start' : 'end'}');
 
+  /// Stops the countdown that would end the hunt for the first finisher.
+  Future<void> adminCancelFinalCall() => _adminCall('POST', '/api/admin/final-call/cancel');
+
   /// Lets one stuck team move on past a round, or brings it back.
   Future<void> adminSkipRound(String code, int round, bool skip) =>
       _adminCall('PUT', '/api/admin/teams/$code/rounds/$round/skip', body: {'skip': skip});
+
+  /// Throws a team out of the hunt, whatever round it is in, or brings it back where it was.
+  Future<void> adminTerminate(String code, {required bool terminated, String reason = ''}) =>
+      _adminCall('PUT', '/api/admin/teams/$code/termination', body: {'terminated': terminated, 'reason': reason});
+
+  /// Starts test accounts ([users]: test1 to test4) at [round]; every round before it is finished with random gold.
+  Future<Map<String, dynamic>> adminJumpTesters(int round, List<String> users) =>
+      _adminCall('POST', '/api/admin/testers/jump', body: {'round': round, 'users': users});
 
   /// Wipe one team's progress in one round (slug from [adminConsole]).
   Future<void> adminResetTeam(String slug, String code) => _adminCall('POST', '/api/admin/$slug/reset/$code');
 
   /// Round 8 sticker sheet as a PDF: QR codes point to [address]/G/CODE.
-  Future<List<int>> adminGhostStickersPdf(String address, {bool showCode = true}) async {
-    final uri = Uri.parse('$base/api/admin/ghost/stickers.pdf')
-        .replace(queryParameters: {'base': address, 'show_code': showCode ? '1' : '0'});
+  Future<List<int>> adminGhostStickersPdf(String address, {bool showCode = false}) async {
+    return _adminPdf('ghost/stickers.pdf', {'base': address, 'show_code': showCode ? '1' : '0'});
+  }
+
+  /// One page to print and cut: each QR with only its place under it.
+  Future<List<int>> adminGhostPlaceStickersPdf(String address) =>
+      _adminPdf('ghost/place-stickers.pdf', {'base': address});
+
+  /// Organisers' list of every QR with its place, spot, riddle and sets.
+  Future<List<int>> adminGhostQrListPdf(String address) => _adminPdf('ghost/qr-list.pdf', {'base': address});
+
+  Future<List<int>> _adminPdf(String path, Map<String, String> query) async {
+    final uri = Uri.parse('$base/api/admin/$path').replace(queryParameters: query);
     final res = await http.get(uri, headers: _adminHeaders).timeout(const Duration(seconds: 30));
     if (res.statusCode != 200) {
       Object? body;
@@ -396,6 +475,21 @@ class ApiException implements Exception {
   final String message;
   @override
   String toString() => message;
+}
+
+/// The organisers have thrown this phone's team out.
+class TerminatedException extends ApiException {
+  TerminatedException(super.message);
+}
+
+/// Whether the logged-in team is out of the hunt, and why.
+class Termination {
+  const Termination({this.terminated = false, this.reason = ''});
+  final bool terminated;
+  final String reason;
+
+  factory Termination.fromJson(Map<String, dynamic> j) =>
+      Termination(terminated: (j['terminated'] as bool?) ?? false, reason: (j['reason'] as String?) ?? '');
 }
 
 class GameInfo {
@@ -489,15 +583,20 @@ String clockLabel(int s) {
 }
 
 /// A game clock as the server read it; [now] keeps counting between refreshes.
+/// The game was paused before this "time is up" reached the server.
+class GamePausedException implements Exception {
+  const GamePausedException();
+}
+
 class GameClock {
-  GameClock({this.started = false, this.running = false, this.seconds = 0, this.ended = false}) : _at = DateTime.now();
+  GameClock({this.started = false, this.running = false, this.seconds = 0, this.ended = false}) : _at = HuntPause.now();
   final bool started;
   final bool running;
   final bool ended;
   final int seconds;
   final DateTime _at;
 
-  int get now => running ? seconds + DateTime.now().difference(_at).inSeconds : seconds;
+  int get now => running ? seconds + HuntPause.now().difference(_at).inSeconds : seconds;
 
   factory GameClock.fromJson(Map<String, dynamic>? j) => GameClock(
         started: (j?['started'] as bool?) ?? false,
@@ -508,7 +607,7 @@ class GameClock {
 }
 
 class RoundProgress {
-  RoundProgress(this.round, this.status, this.score, {this.done = 0, this.total = 0, this.unit = 'STEP', this.access = 'sealed', this.seconds});
+  RoundProgress(this.round, this.status, this.score, {this.done = 0, this.total = 0, this.unit = 'STEP', this.access = 'sealed', this.seconds, this.setNo});
   final int round;
   final String status; // pending | in_progress | completed
   final int score;
@@ -520,6 +619,7 @@ class RoundProgress {
   /// waiting (next, not opened by the organisers yet) | sealed | closed | skipped.
   final String access;
   final int? seconds; // time taken, once finished
+  final int? setNo; // puzzle set given to the team; null before it starts, and in Round 7
 
   /// The team has reached this round, so it may know what it is.
   bool get reached => access != 'sealed' && access != 'waiting';
@@ -546,11 +646,13 @@ class TeamStanding {
     required this.rank,
     required this.clock,
     this.finished = false,
+    this.finishPlace,
     this.isTest = false,
   });
   final bool isTest;
   final GameClock clock; // total game time
   final bool finished; // played the last round, none left
+  final int? finishPlace; // 1 = first to finish by the clock, not who is winning
   final String code;
   final String teamName;
   final String leader;
@@ -558,35 +660,86 @@ class TeamStanding {
   final List<RoundProgress> rounds;
   final int completed;
   final int totalScore;
-  final int rank;
+  final int rank; // from the server: finishers first, then gold; level teams share it
+
 }
 
 /// Who won. Decided once every team has finished, or the organisers end the hunt.
 class HuntResult {
-  const HuntResult({this.decided = false, this.waiting = 0, this.id = '', this.places = const []});
+  const HuntResult({this.decided = false, this.waiting = 0, this.id = '', this.places = const [], this.awards = const []});
   final bool decided;
   final int waiting; // teams still playing
   final String id; // changes when the outcome does
   final List<(String, int)> places; // team code and place, best first; level teams share a place
+  final List<Award> awards; // at least one per team; empty until the server has worked them out
 
   factory HuntResult.fromJson(Map<String, dynamic>? j) => HuntResult(
         decided: (j?['decided'] as bool?) ?? false,
         waiting: (j?['waiting'] as int?) ?? 0,
         id: (j?['id'] as String?) ?? '',
         places: [for (final p in (j?['places'] as List?) ?? const []) (p['code'] as String, p['place'] as int)],
+        awards: [for (final a in (j?['awards'] as List?) ?? const []) Award.fromJson(a as Map<String, dynamic>)],
       );
+}
+
+/// What one team is honoured for once the winner is known.
+class Award {
+  const Award({required this.key, required this.title, required this.code, required this.teamName, required this.line, this.quote = ''});
+  final String key; // which award: picks the icon
+  final String title;
+  final String code; // the team
+  final String teamName;
+  final String line; // what it did
+  final String quote; // its own words, for the funniest chat
+
+  factory Award.fromJson(Map<String, dynamic> j) => Award(
+        key: j['key'] as String,
+        title: j['title'] as String,
+        code: j['code'] as String,
+        teamName: j['team_name'] as String,
+        line: j['line'] as String,
+        quote: (j['quote'] as String?) ?? '',
+      );
+}
+
+/// One line from the AI commentator, for the TV.
+class CommentaryLine {
+  const CommentaryLine(this.id, this.text, this.ageMs);
+  final int id;
+  final String text;
+  final int ageMs;
+
+  factory CommentaryLine.fromJson(Map<String, dynamic> j) =>
+      CommentaryLine(j['id'] as int, j['text'] as String, (j['age_ms'] as int?) ?? 0);
 }
 
 class Dashboard {
   Dashboard(this.rounds, this.teams, this.maxTeams,
-      {this.marketFeed = const [], this.guardFeed = const [], required this.hunt, this.result = const HuntResult()});
+      {this.marketFeed = const [], this.guardFeed = const [], required this.hunt,
+      this.result = const HuntResult(),
+      this.commentary = const [],
+      this.finalCall});
   final List<RoundInfo> rounds;
   final List<TeamStanding> teams;
   final int maxTeams;
   final HuntResult result;
+  final FinalCall? finalCall; // the countdown after the first team is done
   final GameClock hunt; // the whole event, from "Start the hunt"
   final List<MarketEvent> marketFeed; // Round 7 attacks of the last 2 minutes, newest first
   final List<GuardBreach> guardFeed; // Round 10 vaults opened, newest first
+  final List<CommentaryLine> commentary; // newest first
+
+  /// Teams with their place, in the server's order; level teams share a place.
+  /// The hidden test account is left out, unless it is [me].
+  List<(TeamStanding, int)> standings({String? me}) {
+    final list = teams.where((t) => !t.isTest || t.code == me).toList();
+    final out = <(TeamStanding, int)>[];
+    for (var i = 0; i < list.length; i++) {
+      final level = i > 0 && list[i].rank == list[i - 1].rank;
+      out.add((list[i], level ? out.last.$2 : i + 1));
+    }
+    return out;
+  }
 
   factory Dashboard.fromJson(Map<String, dynamic> j) => Dashboard(
         (j['rounds'] as List)
@@ -607,24 +760,30 @@ class Dashboard {
                   isTest: (t['is_test'] as bool?) ?? false,
                   clock: GameClock.fromJson(t['clock'] as Map<String, dynamic>?),
                   finished: (t['finished'] as bool?) ?? false,
+                  finishPlace: t['finish_place'] as int?,
                   rounds: (t['rounds'] as List)
                       .map((r) => RoundProgress(r['round'] as int, r['status'] as String, r['score'] as int,
                           done: (r['done'] as int?) ?? 0,
                           total: (r['total'] as int?) ?? 0,
                           unit: (r['unit'] as String?) ?? 'STEP',
                           access: (r['access'] as String?) ?? 'sealed',
-                          seconds: r['seconds'] as int?))
+                          seconds: r['seconds'] as int?,
+                          setNo: r['set'] as int?))
                       .toList(),
                 ))
             .toList(),
         (j['max_teams'] as int?) ?? 10,
         hunt: GameClock.fromJson(j['hunt'] as Map<String, dynamic>?),
         result: HuntResult.fromJson(j['result'] as Map<String, dynamic>?),
+        finalCall: FinalCall.fromJson(j['final_call'] as Map<String, dynamic>?),
         marketFeed: ((j['market_feed'] as List?) ?? const [])
             .map((e) => MarketEvent.fromJson(e as Map<String, dynamic>))
             .toList(),
         guardFeed: ((j['guard_feed'] as List?) ?? const [])
             .map((e) => GuardBreach.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        commentary: ((j['commentary'] as List?) ?? const [])
+            .map((e) => CommentaryLine.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
 }
@@ -1676,36 +1835,72 @@ class MarketBuy {
 }
 
 // ------------------------------------------------- Round 8: Ghost Signal
-/// The riddle a team is working on: encrypted text, cipher name, bought hints.
+/// One place in the wandering-light seal: a lit cell of the 5x5 grid.
+/// Hollow lights (solid = false) are lies.
+class GhostLight {
+  const GhostLight(this.cell, this.solid);
+  final int cell;
+  final bool solid;
+}
+
+/// The seal a team is working on. Each place has three: the wandering light,
+/// the locked word, then the riddle itself.
 class GhostClue {
   GhostClue({
     required this.n,
     required this.isGhost,
-    required this.cipher,
+    required this.seal,
+    required this.sealsTotal,
+    required this.title,
+    required this.cue,
     required this.text,
+    required this.grid,
+    required this.frames,
+    required this.won,
     required this.hints,
     required this.hintsLeft,
     required this.nextHintCost,
-    required this.hintNames,
+    required this.nextHintName,
   });
   final int n;
   final bool isGhost;
-  final String cipher;
-  final String text;
-  final List<String> hints;
+  final int seal; // 1..sealsTotal
+  final int sealsTotal;
+  final String title;
+  final String cue;
+  final String text; // locked word or riddle, empty for the light
+  final String grid; // 25 letters for the light, else empty
+  final List<GhostLight> frames;
+  final List<String> won; // words of the seals already broken
+  final List<({String name, String text})> hints;
   final int hintsLeft;
   final int nextHintCost;
-  final List<String> hintNames;
+  final String nextHintName;
+
+  bool get isLight => grid.isNotEmpty;
+  bool get isRiddle => seal == sealsTotal;
 
   factory GhostClue.fromJson(Map<String, dynamic> j) => GhostClue(
         n: j['n'] as int,
         isGhost: j['is_ghost'] as bool,
-        cipher: j['cipher'] as String,
+        seal: j['seal'] as int,
+        sealsTotal: j['seals_total'] as int,
+        title: j['title'] as String,
+        cue: j['cue'] as String,
         text: j['text'] as String,
-        hints: (j['hints'] as List).cast<String>(),
+        grid: j['grid'] as String,
+        frames: [
+          for (final f in (j['frames'] as List).cast<Map<String, dynamic>>())
+            GhostLight(f['cell'] as int, f['solid'] as bool)
+        ],
+        won: (j['won'] as List).cast<String>(),
+        hints: [
+          for (final h in (j['hints'] as List).cast<Map<String, dynamic>>())
+            (name: h['name'] as String, text: h['text'] as String)
+        ],
         hintsLeft: j['hints_left'] as int,
         nextHintCost: j['next_hint_cost'] as int,
-        hintNames: (j['hint_names'] as List).cast<String>(),
+        nextHintName: j['next_hint_name'] as String,
       );
 }
 
@@ -1743,6 +1938,7 @@ class GhostState {
     required this.phase,
     required this.step,
     required this.total,
+    required this.wordsTotal,
     required this.score,
     required this.bonus,
     required this.penalties,
@@ -1763,8 +1959,9 @@ class GhostState {
   final bool started;
   final bool finished;
   final String phase; // intro | hunt | ghost | final | done
-  final int step; // beacons found, 0..8
-  final int total;
+  final int step; // places reached, 0..total
+  final int total; // 3 beacons and the Ghost Room
+  final int wordsTotal;
   final int score;
   final int bonus;
   final int penalties;
@@ -1788,6 +1985,7 @@ class GhostState {
         phase: j['phase'] as String,
         step: j['step'] as int,
         total: j['total'] as int,
+        wordsTotal: j['words_total'] as int,
         score: j['score'] as int,
         bonus: j['bonus'] as int,
         penalties: j['penalties'] as int,
@@ -1807,7 +2005,7 @@ class GhostState {
 }
 
 /// Reply to a scan, the final answer or an admin skip.
-/// result: found | ghost | weak | decoy | repeat | unknown | done | decoded (final: correct true/false).
+/// result: seal | sealed | found | ghost | weak | decoy | repeat | unknown | done | decoded (final: correct true/false).
 class GhostReply {
   GhostReply({required this.result, required this.message, required this.points, required this.state});
   final String result;
@@ -1815,7 +2013,7 @@ class GhostReply {
   final int points;
   final GhostState state;
 
-  bool get good => const {'found', 'ghost', 'decoded'}.contains(result);
+  bool get good => const {'found', 'ghost', 'decoded', 'seal'}.contains(result);
 
   factory GhostReply.fromJson(Map<String, dynamic> j) => GhostReply(
         result: (j['result'] as String?) ?? ((j['correct'] as bool? ?? false) ? 'decoded' : 'garbled'),

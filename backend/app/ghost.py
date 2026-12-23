@@ -1,17 +1,23 @@
 """Round 8 - Ghost Signal (real-world QR hunt).
 
 25 small QR stickers are hidden around the venue: 20 beacons, 4 decoys and the
-Ghost Room. Every team uses the same stickers, but its own set gives it:
+Ghost Room. Every team visits 4 places: 3 beacons from its own route, then the
+Ghost Room. No two routes meet the same beacon at the same step, and no two
+routes share more than one beacon.
 
-  * a route of 8 beacons (no two sets need the same beacon at the same step,
-    every beacon is used by exactly 4 sets, no two sets share a "next hop"),
-  * a different cipher for every riddle (8 cipher kinds, rotated per set),
-  * its own hidden 8-word message, handed out one word per beacon, out of order.
+Every place is locked behind three seals, opened one after another:
 
-A team decodes the riddle, works out which place it means, finds the sticker
-there and scans it (phone camera opens /G/CODE, or the 4-letter code is typed).
-Only the next beacon on its own route counts. After 8 beacons it must find the
-Ghost Room, then put the 8 words in the right order.
+  1. the lights: a ghost light wanders over a letter grid. Only the solid lights
+     tell the truth, and how to read them changes from place to place -> word 1
+  2. the locked word: one word, encrypted with the help of word 1 -> word 2
+  3. the riddle: encrypted twice, the inner lock is Vigenere keyed by word 2
+
+A sticker code only counts once the riddle (seal 3) of that place is showing, so
+sending codes at random does not get around the riddles. The team then works out
+which place the riddle means, scans the sticker there (the phone opens /G/CODE,
+which only shows the code) and types that code on the laptop. The 3 beacons give
+the 8 words of the team's hidden message, out of order; after the Ghost Room the
+team puts them in the right order.
 
 Places, riddles and sticker codes live in data/ghost/ (installed by
 ghost_signal/build_ghost.py). Answers and routes never leave the server.
@@ -25,7 +31,7 @@ import re
 import secrets
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
@@ -33,23 +39,32 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-from . import sequence
+from . import gameclock, sequence
 
 ROUND_NO = 8
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "ghost"
 AL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-N_STEPS = 8
-BEACON_POINTS = 30
-BEACON_MIN = 5
-HINT_COST = (5, 10, 15)            # method/key, plain riddle, exact spot
+N_STEPS = 3                        # beacons on a route
+N_PLACES = N_STEPS + 1             # and the Ghost Room
+WORDS_PER_BEACON = (3, 3, 2)       # how the 8 message words are handed out
+N_WORDS = sum(WORDS_PER_BEACON)
+PLACE_POINTS = 60
+PLACE_MIN = 5
+# Hints per seal: the light's word | how the word is locked, the word itself |
+# how the riddle is locked, the plain riddle, the exact spot.
+HINT_COST = ((5,), (5, 10), (10, 10, 15))
+HINT_NAMES = (("The light's word",), ("How this word is locked", "The word itself"),
+              ("How the riddle is locked", "The plain riddle", "The exact spot"))
+N_SEALS = 3
+WRONG_WORD_PENALTY = 3
 FINAL_POINTS = 80
 FINAL_MIN = 20
 FINAL_WRONG = 10
 FINAL_HINT_COST = (10, 20)         # first+last word, every position
-WRONG_SCAN_PENALTY = 3
+WRONG_SCAN_PENALTY = 10
 DECOY_PENALTY = 15
-JAM_AFTER = 3                      # wrong scans in a row
+JAM_AFTER = 3                      # wrong words or codes in a row
 JAM_SECONDS = 45
 BAD_CODE_JAM = 5                   # unknown typed codes in a row
 FINAL_LOCK_AFTER = 3
@@ -57,17 +72,15 @@ FINAL_LOCK_SECONDS = 30
 BONUS_MAX = 80
 BONUS_FULL_SECONDS = 25 * 60
 BONUS_ZERO_SECONDS = 60 * 60
-MAX_SCORE = N_STEPS * BEACON_POINTS + FINAL_POINTS + BONUS_MAX
+MAX_SCORE = N_PLACES * PLACE_POINTS + FINAL_POINTS + BONUS_MAX
 
 # ------------------------------------------------------------------ sets
-# Beacon numbers 1..20 in visiting order. Found by search: no two routes share
-# a beacon at the same step, each beacon is on exactly 4 routes, and no two
-# routes share a consecutive pair, so following another team does not help.
+# Beacon numbers 1..20 in visiting order. Found by search: no two routes share a
+# beacon at the same step or more than one beacon in all, every beacon is used,
+# and each route crosses three different areas of the office.
 ROUTES = [
-    [1, 4, 7, 18, 13, 8, 19, 20], [7, 6, 3, 8, 5, 2, 11, 4], [19, 12, 5, 4, 17, 16, 9, 10],
-    [11, 10, 15, 16, 1, 12, 13, 18], [5, 18, 11, 20, 19, 4, 15, 6], [3, 14, 19, 10, 9, 6, 7, 2],
-    [13, 16, 17, 6, 15, 14, 1, 8], [15, 8, 1, 2, 7, 20, 5, 16], [17, 20, 9, 14, 11, 18, 3, 12],
-    [9, 2, 13, 12, 3, 10, 17, 14],
+    [15, 20, 6], [14, 4, 1], [17, 2, 7], [3, 7, 15], [13, 5, 18],
+    [19, 10, 8], [20, 14, 16], [8, 6, 11], [10, 17, 3], [12, 9, 19],
 ]
 MESSAGES = [
     "THE SIGNAL DIES WHERE THE LIGHTS NEVER SLEEP",
@@ -81,15 +94,37 @@ MESSAGES = [
     "THE SIGNAL GROWS STRONGER WHEN YOU STAND STILL",
     "LISTEN CLOSE THE WALLS STILL REMEMBER OUR NAMES",
 ]
-CIPHER_ORDER = ["caesar", "atbash_shift", "vigenere", "rail", "polybius", "numbers", "morse_swap", "rot13_rev"]
+# Eight words a set: (light's word, locked word) for each of its 4 places. No J.
+SEAL_WORDS = [
+    "LANTERN MARBLE COPPER WINDOW FALCON TEMPLE HARBOR VIOLET",
+    "PIRATE SADDLE MEADOW CANDLE BRONZE THUNDER ISLAND PEPPER",
+    "ANCHOR WHISTLE GARDEN MUSTARD MONKEY PLANET RIBBON CASTLE",
+    "DESERT PICKLE HAMMER ORCHID COMPASS TURTLE VELVET BASKET",
+    "SAILOR MAGNET TUNNEL CHERRY PARROT BLANKET WINTER GOBLET",
+    "FEATHER LADDER COBALT PUPPET SPIDER MIRROR RAIDER NUTMEG",
+    "BUTTON GLACIER ROCKET SAFFRON PILLOW DAGGER CANYON TROPHY",
+    "KETTLE PARADE DRAGON HONEST SCARLET BISCUIT GUITAR MUSEUM",
+    "COTTON VOLCANO TICKET EMERALD FOREST PENCIL WALNUT CIRCUS",
+    "BANDIT TEAPOT CAMERA LOBSTER OYSTER HELMET MARKET THIRST",
+]
+LIGHT_KINDS = ["plain", "back", "left", "above"]
+WORD_KINDS = ["square", "numbers", "morse", "vigenere"]
+OUTER_KINDS = ["mirror", "backward", "rail", "stairs"]
 
 
 def _build_set(n: int) -> dict:
     words = MESSAGES[n - 1].split()
-    order = list(range(N_STEPS))
-    random.Random(n * 97 + 13).shuffle(order)       # which word each beacon gives
-    ciphers = [CIPHER_ORDER[(n * 3 + k) % len(CIPHER_ORDER)] for k in range(N_STEPS + 1)]
-    return {"set": n, "route": ROUTES[n - 1], "words": words, "order": order, "ciphers": ciphers}
+    order = list(range(N_WORDS))
+    random.Random(n * 97 + 13).shuffle(order)       # which words each beacon gives
+    given, at = [], 0
+    for size in WORDS_PER_BEACON:
+        given.append([words[i] for i in order[at:at + size]])
+        at += size
+    w = SEAL_WORDS[n - 1].split()
+    seals = [{"light": w[2 * k], "word": w[2 * k + 1], "light_kind": LIGHT_KINDS[(n // 2 + k) % 4],
+              "word_kind": WORD_KINDS[(n * 3 + k) % 4], "outer": OUTER_KINDS[(n + 2 * k + k // 2) % 4]}
+             for k in range(N_PLACES)]
+    return {"set": n, "route": ROUTES[n - 1], "words": words, "given": given, "seals": seals}
 
 
 SETS = {n: _build_set(n) for n in range(1, len(ROUTES) + 1)}
@@ -141,45 +176,85 @@ def _rail(s: str, rails: int = 3) -> str:
     return " ".join(flat[i:i + 5] for i in range(0, len(flat), 5))
 
 
-def _caesar_shift(set_no: int, k: int) -> int:
-    return 3 + (set_no * 7 + k * 5) % 21
+# ----------------------------------------------------------------- seals
+def light_seal(kind: str, word: str, seed: int) -> dict:
+    """Seal 1: a 5x5 letter grid and the lights that wander over it."""
+    rnd = random.Random(seed * 7919 + 5)
+    grid = [c for c in AL if c != "J"]
+    rnd.shuffle(grid)
+    frames = []
+    for c in (word[::-1] if kind == "back" else word):
+        row, col = divmod(grid.index(c), 5)
+        if kind == "left":          # the light is one step left of the letter
+            col = (col - 1) % 5
+        elif kind == "above":       # the light is one step above the letter
+            row = (row - 1) % 5
+        frames.append({"cell": row * 5 + col, "solid": True})
+    for _ in range(5):              # hollow lights lie
+        frames.insert(rnd.randrange(len(frames) + 1), {"cell": rnd.randrange(25), "solid": False})
+    cue, how = {
+        "plain": ("Hollow lights lie. Solid lights speak plainly.",
+                  "Read the letter under every solid light, in order."),
+        "back": ("Hollow lights lie. Solid lights speak from the last breath to the first.",
+                 "Read the letter under every solid light, then turn the word around."),
+        "left": ("Hollow lights lie. A solid light always stops one step short of the truth, walking as you read.",
+                 "Take the letter just right of every solid light (from the right edge, go to the start of the same row)."),
+        "above": ("Hollow lights lie. A solid light floats, and the truth lies right beneath it.",
+                  "Take the letter just below every solid light (from the bottom row, go to the top of the same column)."),
+    }[kind]
+    return {"grid": "".join(grid), "frames": frames, "cue": cue, "how": how}
 
 
-def encrypt(kind: str, text: str, set_no: int, k: int, key: str) -> tuple[str, str, str]:
-    """-> (cipher text, label shown to the team, hint 1 = method and key)."""
-    p = plain(text)
-    if kind == "caesar":
-        s = _caesar_shift(set_no, k)
-        return _shift(p, s), "CAESAR · shift unknown", f"Caesar shift. Move every letter back by {s}."
-    if kind == "atbash_shift":
-        n = k + 1
-        return (_shift(_atbash(p), n), "MIRROR, THEN MOVE",
-                f"It was mirrored with Atbash (A↔Z, B↔Y…), then shifted forward by {n} (the riddle number). "
-                f"Undo it: shift back {n}, then Atbash.")
-    if kind == "vigenere":
-        label = "VIGENÈRE · key = what you are hunting" if k == 0 else "VIGENÈRE · key = your newest fragment"
-        return _vig(p, key), label, f"Vigenère cipher. The key is {key}."
-    if kind == "rail":
-        return (_rail(p), "ZIG-ZAG",
-                "Rail fence with 3 rails. Spaces were removed and the groups of 5 are only spacing. "
-                "Write the letters in a zig-zag over 3 rows and read along the zig-zag.")
-    if kind == "polybius":
-        enc = " / ".join(" ".join(f"{POLY.index('I' if c == 'J' else c) // 5 + 1}"
-                                  f"{POLY.index('I' if c == 'J' else c) % 5 + 1}" for c in w) for w in p.split())
-        return (enc, "THE GRID",
-                "Polybius square: the alphabet in a 5×5 grid (A B C D E / F G H I K / …, I and J share), "
-                "each pair is row then column, / between words.")
+def key_square(word: str) -> str:
+    return "".join(dict.fromkeys(word + AL.replace("J", "")))
+
+
+def word_seal(kind: str, word: str, light: str) -> tuple[str, str, str]:
+    """Seal 2 -> (locked word, cue, how to open it)."""
+    if kind == "square":
+        sq = key_square(light)
+        return (" ".join(f"{sq.index(c) // 5 + 1}{sq.index(c) % 5 + 1}" for c in word),
+                "The light's word moves into the square first and never says a letter twice. "
+                "The rest of the alphabet follows in line. J was not invited.",
+                f"Draw a 5×5 square. Fill it row by row with {light} (skip repeated letters), then the other letters "
+                "A to Z without J. Each pair is row, then column.")
     if kind == "numbers":
-        enc = " / ".join("-".join(str(26 - AL.index(c)) for c in w) for w in p.split())
-        return enc, "NUMBERS", "Each number is a letter counted from the end: Z=1, Y=2 … A=26. / between words."
-    if kind == "morse_swap":
+        add = AL.index(light[0]) + 1
+        return ("-".join(str(26 - AL.index(c) + add) for c in word),
+                "This alphabet is counted from its far end, and every number has swallowed the first letter of the light's word.",
+                f"{light[0]} is letter {add}, so take {add} away from every number. Then count from the end: Z=1, Y=2 … A=26.")
+    if kind == "morse":
         swap = str.maketrans(".-", "-.")
-        enc = " / ".join(" ".join(MORSE[c].translate(swap) for c in w) for w in p.split())
-        return enc, "MORSE?", "Morse code, but every dot and dash was swapped. Swap them back, then read Morse."
-    if kind == "rot13_rev":
-        return (" ".join(_shift(w, 13)[::-1] for w in p.split()), "BACKWARD 13",
-                "Each word was written backwards and shifted by 13 (ROT13). Shift by 13 again and reverse each word.")
+        return ("   ".join(MORSE[c].translate(swap) for c in _shift(word, len(light))),
+                "Every dot is a dash and every dash is a dot. What you hear has run ahead, "
+                "as many steps as the light's word has letters.",
+                f"Swap dots and dashes, read the Morse code, then move every letter back by {len(light)}.")
+    if kind == "vigenere":
+        return (_vig(word, light)[::-1],
+                "Turn it around first. Then every letter of the light's word pulls one letter back.",
+                f"Reverse the letters, then undo a Vigenère cipher with the key {light}.")
     raise ValueError(kind)
+
+
+def riddle_seal(outer: str, riddle: str, word: str) -> tuple[str, str, str]:
+    """Seal 3 -> (riddle locked twice, cue, how to open it)."""
+    t = _vig(plain(riddle), word)
+    text, cue, how = {
+        "mirror": (lambda: (_atbash(t), "a mirror, where the first letter of the alphabet stares at the last",
+                            "swap every letter with its mirror (A↔Z, B↔Y …)")),
+        "backward": (lambda: (" ".join(w[::-1] for w in t.split()), "each word walks backwards, but keeps its place in line",
+                              "write every word backwards")),
+        "rail": (lambda: (_rail(t), "the letters ran down and up three stairs, and were swept up stair by stair. "
+                                    "The gaps mean nothing",
+                          "it is a rail fence with 3 rails. Ignore the gaps, write the letters back in a zig-zag over "
+                          "3 rows and read along the zig-zag")),
+        "stairs": (lambda: (" ".join(_shift(w, i) for i, w in enumerate(t.split(), 1)),
+                            "the first word took one step forward, the second took two, and nobody stopped climbing",
+                            "move the letters of word 1 back by 1, word 2 back by 2, word 3 back by 3, and so on")),
+    }[outer]()
+    return (text, f"Two locks. The outer one: {cue}. The inner one: the word you just won pulls the letters back, "
+                  "one by one, and gaps do not count.",
+            f"First {how}. Then undo a Vigenère cipher with the key {word}, skipping the spaces.")
 
 
 # ------------------------------------------------------------- locations
@@ -208,11 +283,15 @@ def load_places() -> dict:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return gameclock.now()
 
 
 class ScanReq(BaseModel):
     code: str = Field(min_length=1, max_length=12)
+
+
+class SealReq(BaseModel):
+    word: str = Field(min_length=0, max_length=20)
 
 
 class FinalReq(BaseModel):
@@ -290,14 +369,34 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             return places["beacons"][s["route"][gt["step"]] - 1]
         return places["ghost"]
 
-    def _key_for(gt) -> str:
-        s = SETS[gt["set_no"]]
-        k = gt["step"]
-        return "GHOST" if k == 0 else s["words"][s["order"][k - 1]]
-
     def _fragments(gt) -> list[str]:
-        s = SETS[gt["set_no"]]
-        return [s["words"][s["order"][k]] for k in range(gt["step"])]
+        return [w for given in SETS[gt["set_no"]]["given"][:gt["step"]] for w in given]
+
+    def _clue(gt, row, places) -> dict:
+        """The one seal this team is working on. Later seals are never sent."""
+        k, seal = gt["step"], row["seal"]
+        x = SETS[gt["set_no"]]["seals"][k]
+        tgt = _target(gt, places)
+        out = {"n": k + 1, "is_ghost": k == N_STEPS, "seal": seal + 1, "seals_total": N_SEALS,
+               "won": [x["light"], x["word"]][:seal], "grid": "", "frames": [], "text": ""}
+        if seal == 0:
+            li = light_seal(x["light_kind"], x["light"], gt["set_no"] * 10 + k)
+            out.update(title="The wandering light", cue=li["cue"], grid=li["grid"], frames=li["frames"])
+            hints = [f"{x['light']}. {li['how']}"]
+        elif seal == 1:
+            text, cue, how = word_seal(x["word_kind"], x["word"], x["light"])
+            out.update(title="The locked word", cue=cue, text=text)
+            hints = [how, x["word"]]
+        else:
+            text, cue, how = riddle_seal(x["outer"], tgt["riddle"], x["word"])
+            out.update(title="The riddle", cue=cue, text=text)
+            hints = [how, "“" + tgt["riddle"] + "”", f"{tgt['name']}: {tgt['spot']}"]
+        used = row[f"h{seal}"]
+        left = len(hints) - used
+        out.update(hints=[{"name": HINT_NAMES[seal][i], "text": hints[i]} for i in range(used)], hints_left=left,
+                   next_hint_cost=HINT_COST[seal][used] if left else 0,
+                   next_hint_name=HINT_NAMES[seal][used] if left else "")
+        return out
 
     def _state(conn, code: str) -> dict:
         status = _round_status(conn, code)
@@ -305,10 +404,10 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
         admin = _is_admin(conn, code)
         base = {
             "round_status": status, "started": gt is not None, "finished": False, "phase": "intro",
-            "step": 0, "total": N_STEPS, "score": 0, "bonus": 0, "penalties": 0, "max_score": MAX_SCORE,
+            "step": 0, "total": N_PLACES, "words_total": N_WORDS, "score": 0, "bonus": 0, "penalties": 0, "max_score": MAX_SCORE,
             "elapsed_seconds": 0, "jam_seconds": 0, "is_admin": admin, "set_no": None,
             "sets_total": len(SETS), "clue": None, "fragments": [], "final": None, "steps": [],
-            "beacon_points": BEACON_POINTS, "final_points_max": FINAL_POINTS,
+            "beacon_points": PLACE_POINTS, "final_points_max": FINAL_POINTS,
         }
         if gt is None:
             return base
@@ -320,32 +419,23 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
         start = datetime.fromisoformat(gt["started_at"])
         end = datetime.fromisoformat(gt["finished_at"]) if gt["finished_at"] else _now()
         rows = {r["k"]: r for r in conn.execute("SELECT * FROM ghost_steps WHERE team_code=?", (code,))}
-        out = {**base, "finished": phase == "done", "phase": phase, "step": gt["step"],
+        found = gt["step"] + gt["at_ghost"]          # places reached, the Ghost Room included
+        out = {**base, "finished": phase == "done", "phase": phase, "step": found,
                "score": _score(conn, gt), "bonus": gt["bonus"], "penalties": gt["penalties"],
                "elapsed_seconds": int((end - start).total_seconds()), "jam_seconds": _jam_left(gt),
                "fragments": _fragments(gt),
-               "steps": [{"k": k + 1, "points": rows[k]["points"] if k in rows and k < gt["step"] else 0,
-                          "status": "found" if k < gt["step"] else "current" if k == gt["step"] else "locked"}
-                         for k in range(N_STEPS)]}
+               "steps": [{"k": k + 1, "points": rows[k]["points"] if k in rows and k < found else 0,
+                          "status": "found" if k < found else "current" if k == found else "locked"}
+                         for k in range(N_PLACES)]}
         if phase in ("hunt", "ghost"):
-            k = gt["step"]
-            tgt = _target(gt, places)
-            text, label, method = encrypt(s["ciphers"][k], tgt["riddle"], gt["set_no"], k, _key_for(gt))
-            used = rows[k]["hints"] if k in rows else 0
-            hints = [method, "“" + tgt["riddle"] + "”", f"{tgt['name']}: {tgt['spot']}"][:used]
-            out["clue"] = {
-                "n": k + 1, "is_ghost": phase == "ghost", "cipher": label, "text": text,
-                "hints": hints, "hints_left": 3 - used,
-                "next_hint_cost": HINT_COST[used] if used < 3 else 0,
-                "hint_names": ["Method and key", "Plain riddle", "Exact spot"],
-            }
+            out["clue"] = _clue(gt, rows[gt["step"]], places)
         if phase == "final":
             fh = gt["final_hints"]
             reveal = []
             if fh >= 1:
-                reveal = [0, N_STEPS - 1]
+                reveal = [0, N_WORDS - 1]
             if fh >= 2:
-                reveal = list(range(N_STEPS))
+                reveal = list(range(N_WORDS))
             out["final"] = {
                 "hints_used": fh, "hints_left": 2 - fh,
                 "next_hint_cost": FINAL_HINT_COST[fh] if fh < 2 else 0,
@@ -361,6 +451,42 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
     def _get(conn, code: str):
         return conn.execute("SELECT * FROM ghost_teams WHERE team_code=?", (code,)).fetchone()
 
+    def _strike(conn, gt, penalty: int) -> bool:
+        """Book a wrong word or code. True when it was one too many and the signal is now jammed."""
+        streak = gt["wrong_streak"] + 1
+        jam = (_now() + timedelta(seconds=JAM_SECONDS)).isoformat() if streak >= JAM_AFTER else None
+        conn.execute("UPDATE ghost_teams SET penalties=penalties+?, wrong_streak=?, jam_until=COALESCE(?, jam_until) "
+                     "WHERE team_code=?", (penalty, 0 if jam else streak, jam, gt["team_code"]))
+        return jam is not None
+
+    def _do_seal(conn, team_code: str, raw: str) -> dict:
+        gt = _get(conn, team_code)
+        if _round_status(conn, team_code) == "closed" and not _is_admin(conn, team_code):
+            raise HTTPException(409, "Round 8 is closed")
+        if _phase(gt) not in ("hunt", "ghost"):
+            raise HTTPException(409, "No seal is waiting for a word")
+        left = _jam_left(gt)
+        if left > 0:
+            raise HTTPException(429, f"Signal jammed. It comes back in {left} seconds.")
+        k = gt["step"]
+        seal = conn.execute("SELECT seal FROM ghost_steps WHERE team_code=? AND k=?", (team_code, k)).fetchone()["seal"]
+        if seal >= N_SEALS - 1:
+            raise HTTPException(409, "The last seal has no word. Solve the riddle, go there and send the sticker's code.")
+        x = SETS[gt["set_no"]]["seals"][k]
+        want = x["light"] if seal == 0 else x["word"]
+        given = re.sub(r"[^A-Z]", "", raw.upper())
+        if not given and not _is_admin(conn, team_code):
+            raise HTTPException(422, "Type the word first")
+        if given != want and not _is_admin(conn, team_code):      # TESTING: admin opens any seal
+            msg = f"The seal holds. That is not the word. −{WRONG_WORD_PENALTY} gold coins."
+            if _strike(conn, gt, WRONG_WORD_PENALTY):
+                msg += f" Three misses in a row: signal jammed for {JAM_SECONDS} seconds."
+            return {"result": "garbled", "message": msg, "points": -WRONG_WORD_PENALTY}
+        conn.execute("UPDATE ghost_steps SET seal=seal+1 WHERE team_code=? AND k=?", (team_code, k))
+        conn.execute("UPDATE ghost_teams SET wrong_streak=0 WHERE team_code=?", (team_code,))
+        nxt = "It locks the next word." if seal == 0 else "It opens the riddle's inner lock."
+        return {"result": "seal", "message": f"Seal {seal + 1} broken: {want}. {nxt}", "points": 0}
+
     def _do_scan(conn, team_code: str, raw: str) -> dict:
         places = load_places()
         gt = _get(conn, team_code)
@@ -372,6 +498,11 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
         left = _jam_left(gt)
         if left > 0:
             raise HTTPException(429, f"Signal jammed. Your scanner comes back in {left} seconds.")
+        row = conn.execute("SELECT * FROM ghost_steps WHERE team_code=? AND k=?", (team_code, gt["step"])).fetchone()
+        if not gt["at_ghost"] and row["seal"] < N_SEALS - 1:
+            # Same answer for every code, so it says nothing about the sticker.
+            return {"result": "sealed", "message": "The riddle is still sealed. Break its seals before you send a code. "
+                    "No penalty.", "points": 0}
         place = places["by_code"].get(sticker)
         if place is None:
             bad = gt["bad_codes"] + 1
@@ -388,24 +519,25 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
         target = _target(gt, places)
         s = SETS[gt["set_no"]]
         if place["code"] == target["code"]:
+            k = gt["step"]
+            pts = max(PLACE_MIN, PLACE_POINTS - sum(sum(HINT_COST[i][:row[f"h{i}"]]) for i in range(N_SEALS)))
+            if place["kind"] == "ghost" and gt["at_ghost"]:
+                return {"result": "repeat", "message": "You are already in the Ghost Room. No penalty.", "points": 0}
+            conn.execute("UPDATE ghost_steps SET points=?, found_at=? WHERE team_code=? AND k=?",
+                         (pts, _now().isoformat(), team_code, k))
             if place["kind"] == "ghost":
                 conn.execute("UPDATE ghost_teams SET at_ghost=1, wrong_streak=0 WHERE team_code=?", (team_code,))
                 _log(conn, team_code, sticker, "ghost")
-                return {"result": "ghost", "message": "You found the Ghost Room. Now put its 8 words in order.",
-                        "points": 0}
-            k = gt["step"]
-            hints = conn.execute("SELECT hints FROM ghost_steps WHERE team_code=? AND k=?",
-                                 (team_code, k)).fetchone()["hints"]
-            pts = max(BEACON_MIN, BEACON_POINTS - sum(HINT_COST[:hints]))
-            conn.execute("UPDATE ghost_steps SET points=?, found_at=? WHERE team_code=? AND k=?",
-                         (pts, _now().isoformat(), team_code, k))
+                return {"result": "ghost", "message": f"You found the Ghost Room. Now put its {N_WORDS} words in order.",
+                        "points": pts}
             conn.execute("UPDATE ghost_teams SET step=step+1, wrong_streak=0 WHERE team_code=?", (team_code,))
             conn.execute("INSERT OR IGNORE INTO ghost_steps (team_code, k) VALUES (?, ?)", (team_code, k + 1))
-            word = s["words"][s["order"][k]]
+            words = s["given"][k]
             _log(conn, team_code, sticker, f"found {k + 1}")
-            nxt = "Next riddle unlocked." if k + 1 < N_STEPS else "All 8 words found. Now find the Ghost Room."
-            return {"result": "found", "message": f"Signal locked. New word: {word}. {nxt}",
-                    "points": pts, "fragment": word}
+            nxt = ("Next riddle unlocked." if k + 1 < N_STEPS
+                   else f"All {N_WORDS} words found. Now find the Ghost Room.")
+            return {"result": "found", "message": f"Signal locked. New words: {', '.join(words)}. {nxt}",
+                    "points": pts, "fragments": words}
         # Not the one this team needs.
         route_done = [places["beacons"][n - 1]["code"] for n in s["route"][:gt["step"]]]
         if place["code"] in route_done or (place["kind"] == "ghost" and gt["at_ghost"]):
@@ -413,25 +545,19 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             return {"result": "repeat", "message": "You already took this signal. No penalty.", "points": 0}
         if place["kind"] == "ghost":
             _log(conn, team_code, sticker, "ghost-early")
-            return {"result": "weak", "message": f"The Ghost Room is silent. Find all 8 beacons first "
-                    f"({gt['step']}/8). No penalty.", "points": 0}
+            return {"result": "weak", "message": f"The Ghost Room is silent. Find all {N_STEPS} beacons first "
+                    f"({gt['step']}/{N_STEPS}). No penalty.", "points": 0}
         penalty = DECOY_PENALTY if place["kind"] == "decoy" else WRONG_SCAN_PENALTY
-        streak = gt["wrong_streak"] + 1
-        jam = None
-        if streak >= JAM_AFTER:
-            jam = (_now() + timedelta(seconds=JAM_SECONDS)).isoformat()
-            streak = 0
-        conn.execute("UPDATE ghost_teams SET penalties=penalties+?, wrong_streak=?, jam_until=COALESCE(?, jam_until) "
-                     "WHERE team_code=?", (penalty, streak, jam, team_code))
+        jam = _strike(conn, gt, penalty)
         _log(conn, team_code, sticker, "decoy" if place["kind"] == "decoy" else "wrong")
         if place["kind"] == "decoy":
-            msg = f"STATIC! That sticker is a decoy. −{DECOY_PENALTY} points."
+            msg = f"STATIC! That sticker is a decoy. −{DECOY_PENALTY} gold coins."
             result = "decoy"
         else:
-            msg = f"Signal too weak. A real beacon, but not your next one. −{WRONG_SCAN_PENALTY} points."
+            msg = f"Signal too weak. A real beacon, but not your next one. −{WRONG_SCAN_PENALTY} gold coins."
             result = "weak"
         if jam:
-            msg += f" Three wrong scans in a row: signal jammed for {JAM_SECONDS} seconds."
+            msg += f" Three misses in a row: signal jammed for {JAM_SECONDS} seconds."
         return {"result": result, "message": msg, "points": -penalty}
 
     def _do_final(conn, team_code: str, words: list[str]) -> dict:
@@ -448,7 +574,7 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             lock = (_now() + timedelta(seconds=FINAL_LOCK_SECONDS)).isoformat() if wrong % FINAL_LOCK_AFTER == 0 else None
             conn.execute("UPDATE ghost_teams SET final_wrong=?, jam_until=COALESCE(?, jam_until) WHERE team_code=?",
                          (wrong, lock, team_code))
-            msg = f"Garbled. That is not the ghost's message. −{FINAL_WRONG} points."
+            msg = f"Garbled. That is not the ghost's message. −{FINAL_WRONG} gold coins."
             if lock:
                 msg += f" The ghost stops listening for {FINAL_LOCK_SECONDS} seconds."
             return {"correct": False, "message": msg}
@@ -500,6 +626,16 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             _sync_round(conn, team.code)
             return {**r, "state": _state(conn, team.code)}
 
+    @router.post("/api/ghost/seal")
+    def seal(req: SealReq, team=Depends(current_team)) -> dict:
+        with closing(db()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if _get(conn, team.code) is None:
+                raise HTTPException(409, "Start Round 8 first")
+            r = _do_seal(conn, team.code, req.word)
+            _sync_round(conn, team.code)
+            return {**r, "state": _state(conn, team.code)}
+
     @router.post("/api/ghost/hint")
     def hint(team=Depends(current_team)) -> dict:
         with closing(db()) as conn, conn:
@@ -513,10 +649,12 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
                 conn.execute("UPDATE ghost_teams SET final_hints=final_hints+1 WHERE team_code=?", (team.code,))
             else:
                 k = gt["step"]
-                row = conn.execute("SELECT hints FROM ghost_steps WHERE team_code=? AND k=?", (team.code, k)).fetchone()
-                if row["hints"] >= 3:
-                    raise HTTPException(409, "No hints left for this riddle")
-                conn.execute("UPDATE ghost_steps SET hints=hints+1 WHERE team_code=? AND k=?", (team.code, k))
+                row = conn.execute("SELECT * FROM ghost_steps WHERE team_code=? AND k=?", (team.code, k)).fetchone()
+                col = f"h{row['seal']}"
+                if row[col] >= len(HINT_COST[row["seal"]]):
+                    raise HTTPException(409, "No hints left for this seal")
+                conn.execute(f"UPDATE ghost_steps SET hints=hints+1, {col}={col}+1 WHERE team_code=? AND k=?",
+                             (team.code, k))
             _sync_round(conn, team.code)
             return _state(conn, team.code)
 
@@ -561,6 +699,8 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             elif _phase(gt) == "done":
                 r = {"result": "done", "message": "Already finished.", "points": 0}
             else:
+                conn.execute("UPDATE ghost_steps SET seal=? WHERE team_code=? AND k=?",
+                             (N_SEALS - 1, team.code, gt["step"]))
                 r = _do_scan(conn, team.code, _target(gt, places)["code"])
             _sync_round(conn, team.code)
             return {**r, "state": _state(conn, team.code)}
@@ -583,9 +723,11 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
                 last = conn.execute("SELECT code, result, at FROM ghost_scans WHERE team_code=? ORDER BY id DESC LIMIT 1",
                                     (r["code"],)).fetchone()
                 tgt = _target(r, places) if not r["finished_at"] else None
+                seal = conn.execute("SELECT seal FROM ghost_steps WHERE team_code=? AND k=?",
+                                    (r["code"], r["step"])).fetchone()
                 teams.append({
                     "code": r["code"], "team_name": r["name"], "set": r["set_no"], "phase": _phase(r),
-                    "step": r["step"], "score": _score(conn, r), "penalties": r["penalties"], "hints": hints,
+                    "step": r["step"], "seal": seal["seal"] + 1 if seal else 1, "score": _score(conn, r), "penalties": r["penalties"], "hints": hints,
                     "next": tgt["name"] if tgt else None, "jam": _jam_left(r),
                     "last": dict(last) if last else None,
                     "is_test": (r["username"] or "").lower() in ("admin", "test1", "test2", "test3", "test4"),
@@ -602,22 +744,34 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
         places = load_places()
         sets = []
         for n, s in SETS.items():
+            stops = [places["beacons"][b - 1] for b in s["route"]] + [places["ghost"]]
             sets.append({"set": n, "message": " ".join(s["words"]), "route": [
-                {"k": k + 1, "place": places["beacons"][b - 1]["name"], "code": places["beacons"][b - 1]["code"],
-                 "cipher": s["ciphers"][k], "word": s["words"][s["order"][k]]} for k, b in enumerate(s["route"])]})
+                {"k": k + 1, "place": p["name"], "code": p["code"],
+                 "seals": f"{s['seals'][k]['light']} → {s['seals'][k]['word']}",
+                 "words": " ".join(s["given"][k]) if k < N_STEPS else ""} for k, p in enumerate(stops)]})
         stickers = [{"id": p["id"], "kind": p["kind"], "name": p["name"], "spot": p.get("spot", ""), "code": p["code"]}
                     for p in [*places["beacons"], *places["decoys"], places["ghost"]]]
         return {"sets": sets, "stickers": stickers}
 
     @router.get("/api/admin/ghost/stickers", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
-    def stickers(base: str, size_mm: int = 30, show_code: int = 1) -> str:
+    def stickers(base: str, size_mm: int = 30, show_code: int = 0) -> str:
         return sticker_sheet(load_places(), base, size_mm, bool(show_code))
 
     @router.get("/api/admin/ghost/stickers.pdf", dependencies=[Depends(require_admin)])
-    def stickers_pdf(base: str, size_mm: int = 30, show_code: int = 1) -> Response:
+    def stickers_pdf(base: str, size_mm: int = 30, show_code: int = 0) -> Response:
         pdf = sticker_pdf(load_places(), base, size_mm, bool(show_code))
         return Response(pdf, media_type="application/pdf",
                         headers={"Content-Disposition": 'attachment; filename="ghost-signal-stickers.pdf"'})
+
+    @router.get("/api/admin/ghost/place-stickers.pdf", dependencies=[Depends(require_admin)])
+    def place_stickers_pdf(base: str) -> Response:
+        return Response(place_sticker_pdf(load_places(), base), media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="round8-qr-and-place.pdf"'})
+
+    @router.get("/api/admin/ghost/qr-list.pdf", dependencies=[Depends(require_admin)])
+    def qr_list(base: str) -> Response:
+        return Response(qr_list_pdf(load_places(), base), media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="round8-qr-list.pdf"'})
 
     @router.post("/api/admin/ghost/reset/{code}", dependencies=[Depends(require_admin)])
     def reset(code: str) -> dict:
@@ -635,7 +789,7 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
 
 
 def progress_rows(conn: sqlite3.Connection) -> list[tuple[str, int]]:
-    """(team, beacons found + 1 when finished) for the TV, out of N_STEPS + 1."""
+    """(team, places reached) for the TV, out of N_PLACES. The last one counts once the message is solved."""
     try:
         return [(r[0], r[1]) for r in conn.execute(
             "SELECT team_code, step + CASE WHEN finished_at IS NOT NULL THEN 1 ELSE 0 END FROM ghost_teams")]
@@ -679,6 +833,10 @@ def init_tables(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    have = {r[1] for r in conn.execute("PRAGMA table_info(ghost_steps)")}
+    for col in ("seal", "h0", "h1", "h2"):       # seals opened, hints bought on each seal
+        if col not in have:
+            conn.execute(f"ALTER TABLE ghost_steps ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
 
 
 # ---------------------------------------------------------- sticker sheet
@@ -734,7 +892,7 @@ if the tunnel address changes, print again.</div>
 <h1>GHOST SIGNAL · 25 STICKERS · {size_mm / 10:g} cm</h1>
 <div class="grid">{''.join(cells)}</div>
 <div class="page2"><h1 style="margin-top:8mm">PLACEMENT LIST · ORGANISERS ONLY</h1>
-<small>Stick each code at its place. Tick when done. Then scan every sticker once with a test account.</small>
+<small>Stick each code at its place. Tick when done. Then scan every sticker once: the phone must show the code in this list.</small>
 <table><tr><th>Code</th><th>ID</th><th>Kind</th><th>Place</th><th>Exact spot</th><th>Placed</th></tr>{rows}</table></div>
 </body></html>"""
 
@@ -824,11 +982,16 @@ def _pdf(pages: list[_Page]) -> bytes:
     return bytes(out)
 
 
-def sticker_pdf(places: dict, base: str, size_mm: int = 30, show_code: bool = True) -> bytes:
-    """A4 PDF: page 1 = every sticker at true size with cut lines, page 2 = placement list."""
+def _qr_base(base: str) -> str:
     base = base.strip().rstrip("/")
     if not re.match(r"^https?://[A-Za-z0-9.\-:]+$", base):
         raise HTTPException(422, "Base address must look like https://name.trycloudflare.com")
+    return base
+
+
+def sticker_pdf(places: dict, base: str, size_mm: int = 30, show_code: bool = False) -> bytes:
+    """A4 PDF: page 1 = every sticker at true size with cut lines, page 2 = placement list."""
+    base = _qr_base(base)
     size = float(max(15, min(60, size_mm)))
     allp = [*places["beacons"], *places["decoys"], places["ghost"]]
     order = sorted(allp, key=lambda p: p["code"])
@@ -860,8 +1023,8 @@ def sticker_pdf(places: dict, base: str, size_mm: int = 30, show_code: bool = Tr
 
     p2 = _Page()
     p2.text(10, 14, "GHOST SIGNAL  -  PLACEMENT LIST  -  ORGANISERS ONLY", 12, "F2")
-    p2.text(10, 19.5, "Stick each code at its place and tick the box. Then scan every sticker once with a test "
-                      "account.", 8)
+    p2.text(10, 19.5, "Stick each code at its place and tick the box. Then scan every sticker once: "
+                      "the phone must show the code in this list.", 8)
     cols2 = [(10, "CODE"), (26, "KIND"), (50, "PLACE"), (112, "EXACT SPOT"), (192, "OK")]
     y = 29.0
     for x, t in cols2:
@@ -878,6 +1041,101 @@ def sticker_pdf(places: dict, base: str, size_mm: int = 30, show_code: bool = Tr
         p2.rect(192, y - 3.2, 4, 4, gray=0.2)
         p2.line(10, y + 2.6, 200, y + 2.6, 0.2)
     return _pdf([p1, p2])
+
+
+# Letter widths (1/1000 of the font size) for characters 32..126.
+_WIDTHS = {
+    "F1": [
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556,
+        556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+        667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556,
+        556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584],
+    "F2": [
+        278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556,
+        556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
+        667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611,
+        611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584],
+}
+
+
+def _width(t: str, size: float, font: str) -> float:
+    """Width in mm."""
+    w = _WIDTHS[font]
+    return sum(w[ord(ch) - 32] if 32 <= ord(ch) < 127 else 600 for ch in t) * size / 1000 / _MM
+
+
+def _wrap(t: str, room: float, size: float, font: str = "F1") -> list[str]:
+    lines = [""]
+    for word in t.split():
+        longer = f"{lines[-1]} {word}".strip()
+        if lines[-1] and _width(longer, size, font) > room:
+            lines.append(word)
+        else:
+            lines[-1] = longer
+    return lines
+
+
+def place_sticker_pdf(places: dict, base: str) -> bytes:
+    """One A4 page to cut out: each 3 cm QR with the name of its place under it, nothing else.
+    Decoys are not marked."""
+    base = _qr_base(base)
+    pg = _Page()
+    pg.text(10, 12, "Round 8 stickers", 12, "F2")
+    pg.text(10, 17, f"QR address: {base}     Print at 100% / Actual size. Cut along the dashed lines.", 8)
+    size, w, h, gap = 30.0, 36.0, 46.0, 2.0
+    for i, pl in enumerate([*places["beacons"], *places["decoys"], places["ghost"]]):
+        r, c = divmod(i, 5)
+        x, y = 11 + c * (w + gap), 22 + r * (h + gap)
+        pg.rect(x, y, w, h, dash=True)
+        pg.qr(x + 3, y + 2, size, f"{base.upper()}/G/{pl['code']}")
+        for k, ln in enumerate(_wrap(pl["name"], w - 3, 8.5, "F2")):
+            pg.text(x + (w - _width(ln, 8.5, "F2")) / 2, y + 36 + k * 3.8, ln, 8.5, "F2")
+    pg.line(11, 270, 61, 270)
+    pg.line(11, 268.5, 11, 271.5)
+    pg.line(61, 268.5, 61, 271.5)
+    pg.text(64, 271.2, "Print check: this bar must measure exactly 5 cm.", 8)
+    return _pdf([pg])
+
+
+def qr_list_pdf(places: dict, base: str) -> bytes:
+    """Organisers' list: every QR with its code, place, exact spot, riddle and the sets that use it."""
+    base = _qr_base(base)
+    nth = ("1st", "2nd", "3rd")
+    rows = [*places["beacons"], places["ghost"], *places["decoys"]]
+    per, row_h, pages = 6, 43.0, []
+    total = -(-len(rows) // per)
+    for i, pl in enumerate(rows):
+        if i % per == 0:
+            pg = _Page()
+            pages.append(pg)
+            pg.text(12, 13, "Round 8: QR codes and details", 14, "F2")
+            pg.text(12, 18, f"Organisers only: this list has the answers.   QR address: {base}", 8.5)
+            pg.text(181, 13, f"Page {len(pages)} of {total}", 8.5)
+        top = 21 + (i % per) * row_h
+        pg.line(12, top, 198, top, 0.3)
+        pg.qr(13, top + 3, 30, f"{base.upper()}/G/{pl['code']}")
+        pg.text(21.5, top + 38.5, pl["code"], 13, "F3", 1)
+        if pl["kind"] == "beacon":
+            kind = f"PLACE {pl['n']}"
+            used = ", ".join(f"Set {n} ({nth[s['route'].index(pl['n'])]} place)"
+                             for n, s in SETS.items() if pl["n"] in s["route"])
+        elif pl["kind"] == "ghost":
+            kind, used = "GHOST ROOM", f"Every set, as the last place ({N_PLACES}th)."
+        else:
+            kind, used = f"DECOY {pl['id'][1:]}", f"No set. A team that sends this code loses {DECOY_PENALTY} gold coins."
+        y = top + 7
+        pg.text(50, y, pl["name"], 12, "F2")
+        pg.text(198 - _width(kind, 8.5, "F2"), y, kind, 8.5, "F2")
+        y += 6
+        for label, value in (("Stick it", pl.get("spot") or "Your choice, no exact spot is set: ____________________"),
+                             ("Riddle", pl.get("riddle") or "None"), ("Used by", used),
+                             ("Opens", f"{base}/G/{pl['code']}")):
+            pg.text(50, y, label, 9, "F2")
+            for ln in _wrap(value, 131, 9.5):
+                pg.text(67, y, ln, 9.5)
+                y += 4.4
+            y += 1.6
+    return _pdf(pages)
 
 
 CONSOLE_HTML = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
@@ -905,12 +1163,12 @@ details{margin-top:8px}summary{cursor:pointer;color:#e8b64c}
 
 <h2>Print stickers</h2>
 <div class=row>Address in the QR codes: <input id=base size=46>
-<label class=dim><input type=checkbox id=showcode checked> 4-letter code under each QR</label>
+<label class=dim><input type=checkbox id=showcode> print the code under each QR</label>
 <button onclick="stickers()">Open sticker sheet</button><button class=go onclick="pdf()">Download PDF</button></div>
 <p class=dim style="margin-top:6px">Use the public tunnel address (https://….trycloudflare.com). It is filled in from the address you opened this console with.</p>
 
 <h2>Teams</h2>
-<table><thead><tr><th>Team</th><th>Route</th><th>Progress</th><th>Heading to</th><th>Score</th><th>Penalties</th><th>Hints</th><th>Last scan</th><th></th></tr></thead><tbody id=rows></tbody></table>
+<table><thead><tr><th>Team</th><th>Route</th><th>Progress</th><th>Heading to</th><th>Gold</th><th>Penalties</th><th>Hints</th><th>Last scan</th><th></th></tr></thead><tbody id=rows></tbody></table>
 
 <h2>Live scans</h2>
 <table><tbody id=feed></tbody></table>
@@ -942,8 +1200,8 @@ async function pdf(){
 function prog(t){if(!t.set)return '<span class=dim>not started</span>';
   if(t.phase==='done')return '<span class=ok>finished</span>';
   if(t.phase==='final')return 'ordering the message';
-  if(t.phase==='ghost')return '8/8 · looking for the Ghost Room';
-  return 'beacon '+(t.step+1)+' / 8'}
+  if(t.phase==='ghost')return '3 of 3 beacons · Ghost Room, seal '+t.seal+' of 3';
+  return 'beacon '+(t.step+1)+' of 3, seal '+t.seal+' of 3'}
 function ago(s){if(!s)return '';const d=Math.round((Date.now()-Date.parse(s))/1000);return d<60?d+'s ago':Math.round(d/60)+'m ago'}
 async function load(){
   if(!key)return;
@@ -963,7 +1221,7 @@ async function loadKey(){
   if(!key)return;
   try{const k=await call('/api/admin/ghost/key');
     $('keybox').innerHTML=k.sets.map(s=>'<p><b style="color:#ede6d6">Route #'+s.set+'</b> · '+esc(s.message)+'<br>'+
-      s.route.map(r=>r.k+'. '+esc(r.place)+' <span class=mono>'+r.code+'</span> ('+r.cipher+' → '+r.word+')').join('<br>')+'</p>').join('')+
+      s.route.map(r=>r.k+'. '+esc(r.place)+' <span class=mono>'+r.code+'</span> ('+r.seals+(r.words?' · gives '+r.words:'')+')').join('<br>')+'</p>').join('')+
       '<p><b style="color:#ede6d6">Stickers</b><br>'+k.stickers.map(s=>'<span class=mono>'+s.code+'</span> '+s.id+' '+esc(s.name)).join('<br>')+'</p>';
   }catch(e){$('keybox').textContent=e.message}
 }

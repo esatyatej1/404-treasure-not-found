@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'admin_screen.dart';
 import 'api.dart';
+import 'instructions_screen.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -32,8 +33,12 @@ class _RoundConsoleScreenState extends State<RoundConsoleScreen> {
   final _keyAnchor = GlobalKey();
 
   static const publicAddress = 'https://treasurehunt.xarvis.online';
-  final _stickerBase = TextEditingController(text: publicAddress);
-  bool _showCode = true;
+  // The address this page was opened with, unless that is one phones cannot open.
+  final _stickerBase = TextEditingController(
+      text: Uri.base.scheme.startsWith('http') && !const ['localhost', '127.0.0.1'].contains(Uri.base.host)
+          ? Uri.base.origin
+          : publicAddress);
+  bool _showCode = false;
 
   int get n => widget.round;
 
@@ -111,7 +116,7 @@ class _RoundConsoleScreenState extends State<RoundConsoleScreen> {
   Future<void> _resetTeam(Map<String, dynamic> t) async {
     final ok = await confirmReset(context,
         title: 'Reset ${t['team_name']} in Round $n',
-        detail: 'Wipes this team\'s Round $n answers and score and frees its set. Other rounds are not touched.');
+        detail: 'Wipes this team\'s Round $n answers and gold and frees its set. Other rounds are not touched.');
     if (!ok) return;
     setState(() => _busy = true);
     try {
@@ -142,7 +147,7 @@ class _RoundConsoleScreenState extends State<RoundConsoleScreen> {
     final name = _data?['name'] ?? '';
     final ok = await confirmReset(context,
         title: 'Reset Round $n',
-        detail: 'Every team\'s answers, score and assigned set for Round $n ($name) are deleted. '
+        detail: 'Every team\'s answers, gold and assigned set for Round $n ($name) are deleted. '
             'Other rounds and teams are not touched.');
     if (!ok) return;
     setState(() => _busy = true);
@@ -179,6 +184,11 @@ class _RoundConsoleScreenState extends State<RoundConsoleScreen> {
                     Text(d?['name'] as String? ?? 'Round $n',
                         style: HuntFonts.display(fontSize: 22, color: HuntColors.parchment)),
                   ]),
+                ),
+                IconButton(
+                  tooltip: 'Instructions',
+                  icon: const Icon(Icons.menu_book_rounded, color: HuntColors.seal),
+                  onPressed: () => InstructionsScreen.open(context, round: n),
                 ),
                 IconButton(
                   tooltip: 'Refresh',
@@ -324,7 +334,7 @@ class _RoundConsoleScreenState extends State<RoundConsoleScreen> {
       [
         t['code'],
         if (set != null) 'set $set',
-        if (t['coins'] != null) '${t['coins']} coins',
+        if (t['coins'] != null) '${t['coins']} silver',
         switch (t['access']) {
           'skipped' => 'moved on',
           'sealed' => 'still in an earlier round',
@@ -347,7 +357,7 @@ class _RoundConsoleScreenState extends State<RoundConsoleScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
         Text('${t['score']}',
             style: HuntFonts.body(fontSize: 24, fontWeight: FontWeight.w700, color: started ? HuntColors.gold : accent, height: 1)),
-        const Text('points', style: TextStyle(fontSize: 14, color: HuntColors.muted)),
+        const Text('gold', style: TextStyle(fontSize: 14, color: HuntColors.muted)),
       ]),
     );
     final actions = Wrap(spacing: 8, runSpacing: 8, children: [
@@ -485,13 +495,12 @@ class _RoundConsoleScreenState extends State<RoundConsoleScreen> {
     return h == 'localhost' || h == '127.0.0.1' || h.isEmpty;
   }
 
-  Future<void> _downloadStickers() async {
+  Future<void> _downloadPdf(String name, Future<List<int>> Function(String address) fetch) async {
     final address = _stickerBase.text.trim().replaceAll(RegExp(r'/+$'), '');
     setState(() => _busy = true);
     try {
-      final bytes = await widget.api.adminGhostStickersPdf(address, showCode: _showCode);
-      downloadFile('ghost-signal-stickers.pdf', bytes, 'application/pdf');
-      _snack('Sticker PDF downloaded. QR codes point to $address');
+      downloadFile(name, await fetch(address), 'application/pdf');
+      _snack('PDF downloaded. QR codes point to $address');
     } catch (e) {
       _snack(_msg(e));
     } finally {
@@ -508,8 +517,8 @@ class _RoundConsoleScreenState extends State<RoundConsoleScreen> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text(
-            'A4 PDF: page 1 has the 25 stickers at 3 cm with cut lines, page 2 is the placement list '
-            '(organisers only). Print at 100% / Actual size.',
+            'Three PDFs of the same 25 QR codes. Print at 100% / Actual size so each QR is 3 cm. '
+            'The codes only work while the address below works, so check it before you print.',
             style: TextStyle(color: HuntColors.muted, fontSize: 15, height: 1.4),
           ),
           const SizedBox(height: 12),
@@ -527,22 +536,53 @@ class _RoundConsoleScreenState extends State<RoundConsoleScreen> {
             const Text('Phones cannot open "localhost". Use the public https address.',
                 style: TextStyle(color: HuntColors.danger, fontSize: 15)),
           ],
+          const SizedBox(height: 14),
+          _pdfRow(
+            title: 'QR and place, to print and stick',
+            detail: 'One page to cut out. Each QR with only the name of its place under it.',
+            onTap: () => _downloadPdf('round8-qr-and-place.pdf', widget.api.adminGhostPlaceStickersPdf),
+          ),
+          _pdfRow(
+            title: 'Full QR list with answers',
+            detail: 'Organisers only. Code, place, exact spot, riddle and which sets use it.',
+            onTap: () => _downloadPdf('round8-qr-list.pdf', widget.api.adminGhostQrListPdf),
+          ),
+          _pdfRow(
+            title: 'Plain stickers and placement list',
+            detail: 'Page 1: QR codes without place names. Page 2: where each one goes.',
+            onTap: () => _downloadPdf(
+                'ghost-signal-stickers.pdf', (a) => widget.api.adminGhostStickersPdf(a, showCode: _showCode)),
+          ),
           SwitchListTile(
             value: _showCode,
             onChanged: (v) => setState(() => _showCode = v),
             contentPadding: EdgeInsets.zero,
             dense: true,
-            title: const Text('Print the 4-letter code under each QR',
+            title: const Text('Plain stickers: print the code under each QR',
                 style: TextStyle(color: HuntColors.parchment, fontSize: 15)),
+            subtitle: const Text('Off: teams must scan to get the code. On: they can read it without a phone.',
+                style: TextStyle(color: HuntColors.muted, fontSize: 14)),
           ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.icon(
-              onPressed: _busy || _localAddress ? null : _downloadStickers,
-              style: FilledButton.styleFrom(backgroundColor: HuntColors.teal, foregroundColor: HuntColors.cream),
-              icon: const Icon(Icons.picture_as_pdf_rounded),
-              label: const Text('Download sticker PDF'),
-            ),
+        ]),
+      );
+
+  Widget _pdfRow({required String title, required String detail, required VoidCallback onTap}) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title,
+                  style: const TextStyle(color: HuntColors.parchment, fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(detail, style: const TextStyle(color: HuntColors.muted, fontSize: 14, height: 1.35)),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          FilledButton.icon(
+            onPressed: _busy || _localAddress ? null : onTap,
+            style: FilledButton.styleFrom(backgroundColor: HuntColors.teal, foregroundColor: HuntColors.cream),
+            icon: const Icon(Icons.picture_as_pdf_rounded),
+            label: const Text('Download'),
           ),
         ]),
       );

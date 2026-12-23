@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'pause.dart';
 import 'sabotage_layer.dart';
+import 'round_guide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -45,7 +47,7 @@ const _shapes = {
 };
 
 class _Toast {
-  _Toast(this.text, this.color, this.icon) : until = DateTime.now().add(const Duration(milliseconds: 2800));
+  _Toast(this.text, this.color, this.icon) : until = HuntPause.now().add(const Duration(milliseconds: 2800));
   final String text;
   final Color color;
   final IconData icon;
@@ -54,7 +56,7 @@ class _Toast {
 
 class _MarketScreenState extends State<MarketScreen> {
   MarketState? _s;
-  DateTime _fetchedAt = DateTime.now();
+  DateTime _fetchedAt = HuntPause.now();
   String? _loadError;
   String? _error;
   bool _busy = false;
@@ -86,7 +88,7 @@ class _MarketScreenState extends State<MarketScreen> {
   // ------------------------------------------------------------------ data
   void _take(MarketState s) {
     _s = s;
-    _fetchedAt = DateTime.now();
+    _fetchedAt = HuntPause.now();
     _expiring = false;
     if (_selItem != null && s.coins < (s.shop.firstWhere((i) => i.id == _selItem).cost)) _selItem = null;
   }
@@ -182,7 +184,7 @@ class _MarketScreenState extends State<MarketScreen> {
       });
 
   // ---------------------------------------------------------------- clocks
-  int get _since => DateTime.now().difference(_fetchedAt).inMilliseconds;
+  int get _since => HuntPause.now().difference(_fetchedAt).inMilliseconds;
   int _left(int ms) => math.max(0, ms - _since);
   int _effect(String k) => _left(_s?.effects[k] ?? 0);
 
@@ -190,7 +192,7 @@ class _MarketScreenState extends State<MarketScreen> {
     if (!mounted) return;
     final s = _s;
     if (s == null || !s.started || s.finished) {
-      if (_toast != null && DateTime.now().isAfter(_toast!.until)) setState(() => _toast = null);
+      if (_toast != null && HuntPause.now().isAfter(_toast!.until)) setState(() => _toast = null);
       return;
     }
     final job = s.job;
@@ -199,7 +201,7 @@ class _MarketScreenState extends State<MarketScreen> {
       _expiring = true; // let the server time it out, once
       Future<void>.delayed(const Duration(milliseconds: 800), _load);
     }
-    if (_toast != null && DateTime.now().isAfter(_toast!.until)) _toast = null;
+    if (_toast != null && HuntPause.now().isAfter(_toast!.until)) _toast = null;
     setState(() {});
   }
 
@@ -246,8 +248,8 @@ class _MarketScreenState extends State<MarketScreen> {
               text: _mmss(_left(s.remainingMs)),
               color: _left(s.remainingMs) < 60000 ? HuntColors.danger : HuntColors.parchment),
         if (s.started) ...[
-          HuntPill(icon: Icons.toll_rounded, text: '${s.coins} coins', color: HuntColors.goldLight),
-          HuntPill(icon: Icons.stars_rounded, text: '${s.points} pts', color: HuntColors.gold),
+          HuntPill.silver(s.coins),
+          HuntPill.gold(s.points),
         ],
       ];
 
@@ -334,7 +336,7 @@ class _MarketScreenState extends State<MarketScreen> {
               style: TextStyle(color: HuntColors.gold, fontWeight: FontWeight.w700, fontSize: 15)),
           if (s.isAdmin && s.started && !s.finished) ...[
             OutlinedButton.icon(
-                onPressed: () => _admin('coins'), icon: const Icon(Icons.toll_rounded), label: const Text('+20 coins')),
+                onPressed: () => _admin('coins'), icon: const Icon(Icons.toll_rounded), label: const Text('+20 silver')),
             OutlinedButton.icon(
                 onPressed: () => _admin('finish'),
                 icon: const Icon(Icons.stop_circle_outlined),
@@ -351,14 +353,6 @@ class _MarketScreenState extends State<MarketScreen> {
   // ---------------------------------------------------------------- intro
   Widget _intro(MarketState s) {
     final live = s.roundStatus == 'live';
-    Widget rule(IconData i, Color c, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 20, color: c),
-            const SizedBox(width: 12),
-            Expanded(child: Text(t, style: const TextStyle(color: HuntColors.parchment, fontSize: 15.5, height: 1.4))),
-          ]),
-        );
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(24),
@@ -370,34 +364,7 @@ class _MarketScreenState extends State<MarketScreen> {
         const Text('Earn it. Spend it. Ruin someone\'s day with it.',
             style: TextStyle(color: HuntColors.muted, fontSize: 15)),
         const SizedBox(height: 20),
-        rule(Icons.timer_outlined, HuntColors.teal,
-            'You get ${s.durationMs ~/ 60000} minutes. Every team plays at the same time.'),
-        rule(Icons.work_outline_rounded, HuntColors.teal,
-            'Take jobs (quick puzzles). ${s.tiers.map((t) => '${t.name}: ${t.secs} s, +${t.points} pts, +${t.coins} coins').join('. ')}. '
-            'A wrong answer or running out of time costs 2 coins.'),
-        rule(Icons.storefront_rounded, HuntColors.magenta,
-            'Spend coins in the shop to attack any rival team, whatever round they are playing. The attack lands on their screen wherever they are:'),
-        for (final it in s.shop)
-          Padding(
-            padding: const EdgeInsets.only(left: 32, bottom: 6),
-            child: Row(children: [
-              Icon(_looks[it.id]!.icon, size: 17, color: _ink(it.id)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text.rich(TextSpan(children: [
-                  TextSpan(
-                      text: '${it.name} (${it.cost} coins)  ',
-                      style: TextStyle(color: _ink(it.id), fontWeight: FontWeight.w700)),
-                  TextSpan(text: it.desc, style: const TextStyle(color: HuntColors.parchment)),
-                ]), style: const TextStyle(fontSize: 15)),
-              ),
-            ]),
-          ),
-        const SizedBox(height: 6),
-        rule(Icons.gavel_rounded, HuntColors.teal,
-            'Fair play: a team that was just hit is immune for 8 s, and you can hit the same team only once every 25 s (45 s after a Freeze). Every attack shows up on the big screen.'),
-        rule(Icons.stars_rounded, HuntColors.gold,
-            'Your Round 7 score: job points, plus what you stole, minus what was stolen from you. A steal comes out of the victim\'s whole hunt total. Coins are not points.'),
+        const RoundRules(7),
         const SizedBox(height: 14),
         if (!live)
           Container(
@@ -476,10 +443,10 @@ class _MarketScreenState extends State<MarketScreen> {
     final timeout = v?.timeout ?? ((r!['timeout'] as bool?) ?? false);
     final answer = v?.answer ?? (r!['answer'] as String? ?? '');
     final text = correct
-        ? 'Job done! +${v?.points ?? r!['points']} pts, +${v?.coins ?? r!['coins']} coins'
+        ? 'Job done! +${v?.points ?? r!['points']} gold, +${v?.coins ?? r!['coins']} silver'
         : timeout
-            ? 'Too slow, the job expired (-2 coins). Answer: $answer'
-            : 'Wrong (-2 coins). Answer: $answer';
+            ? 'Too slow, the job expired (-2 silver). Answer: $answer'
+            : 'Wrong (-2 silver). Answer: $answer';
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Text(text,
@@ -675,7 +642,7 @@ class _MarketScreenState extends State<MarketScreen> {
           Text('The shop',
               style: HuntFonts.display(fontSize: 18, fontWeight: FontWeight.w800, color: HuntColors.goldLight)),
           const Spacer(),
-          HuntPill(icon: Icons.toll_rounded, text: '${s.coins} coins', color: HuntColors.goldLight),
+          HuntPill.silver(s.coins),
         ]),
         const SizedBox(height: 12),
         LayoutBuilder(builder: (context, box) {
@@ -743,8 +710,8 @@ class _MarketScreenState extends State<MarketScreen> {
                       : usedUp
                           ? 'Used up'
                           : it.left != null
-                              ? '${it.cost} coins, ${it.left} left'
-                              : '${it.cost} coins',
+                              ? '${it.cost} silver, ${it.left} left'
+                              : '${it.cost} silver',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: HuntColors.parchment, fontSize: 14)),
             ]),
@@ -797,7 +764,7 @@ class _MarketScreenState extends State<MarketScreen> {
             Text(
                 [
                   t.round > 0 ? 'in Round ${t.round}' : 'between rounds',
-                  '${t.points} pts total',
+                  '${t.points} gold total',
                   if (t.frozen) 'frozen',
                   if (immune > 0) 'immune ${(immune / 1000).ceil()} s',
                   if (cool > 0) 'you hit them: wait ${(cool / 1000).ceil()} s',
@@ -848,7 +815,7 @@ class _MarketScreenState extends State<MarketScreen> {
     final text = switch (e.result) {
       'blocked' => '$a tried to ${e.item} $t: blocked by a shield',
       'reflected' => '$a tried to ${e.item} $t: the mirror bounced it back!',
-      _ => e.item == 'steal' ? '$a robbed $t of ${e.amount} pts' : '$a ${look.verb.toLowerCase()} $t',
+      _ => e.item == 'steal' ? '$a robbed $t of ${e.amount} gold' : '$a ${look.verb.toLowerCase()} $t',
     };
     final mine = e.attacker == me || e.target == me;
     return Padding(
@@ -881,14 +848,14 @@ class _MarketScreenState extends State<MarketScreen> {
         Text('The market has closed',
             style: HuntFonts.display(fontSize: 26, fontWeight: FontWeight.w800, color: HuntColors.goldLight)),
         const SizedBox(height: 6),
-        Text('${s.points} points, ${s.solved} jobs done, ${s.coins} coins left over',
+        Text('${s.points} gold coins, ${s.solved} jobs done, ${s.coins} silver left over',
             textAlign: TextAlign.center,
             style: const TextStyle(color: HuntColors.parchment, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         Text('Recent attacks: you landed $hits, you took $taken.',
             style: const TextStyle(color: HuntColors.muted, fontSize: 14)),
         const SizedBox(height: 14),
-        const Text('Your score is on the leaderboard.', style: TextStyle(color: HuntColors.parchment)),
+        const Text('Your gold is on the leaderboard.', style: TextStyle(color: HuntColors.parchment)),
       ]),
     );
   }
@@ -950,8 +917,8 @@ class _TierCard extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(tier.name, style: HuntFonts.display(color: color, fontSize: 16)),
             const SizedBox(height: 8),
-            Text('+${tier.points} pts', style: const TextStyle(color: HuntColors.parchment, fontSize: 20, fontWeight: FontWeight.w800)),
-            Text('+${tier.coins} coins, ${tier.secs} s',
+            Text('+${tier.points} gold', style: const TextStyle(color: HuntColors.parchment, fontSize: 20, fontWeight: FontWeight.w800)),
+            Text('+${tier.coins} silver, ${tier.secs} s',
                 style: const TextStyle(color: HuntColors.muted, fontSize: 14)),
           ]),
         ),

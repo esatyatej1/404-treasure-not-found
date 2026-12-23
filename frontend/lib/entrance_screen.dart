@@ -6,7 +6,8 @@ import 'api.dart';
 import 'dashboard_screen.dart';
 import 'login_screen.dart';
 import 'register_screen.dart';
-import 'team_home_screen.dart';
+import 'rules_screen.dart';
+import 'santa_flight.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -41,19 +42,10 @@ class _EntranceScreenState extends State<EntranceScreen> with TickerProviderStat
     _restoreSession();
   }
 
-  /// Picks up a saved login. A Ghost Signal QR scan opens the app in a new tab
-  /// with ?scan=CODE: then go straight to the team page, which sends the scan.
+  /// Picks up a saved login.
   Future<void> _restoreSession() async {
-    final ok = await _api.restore();
-    if (!mounted) return;
-    setState(() {});
-    if (HuntApi.pendingScan == null) return;
-    if (ok) {
-      _openTeamHome();
-    } else if (MediaQuery.sizeOf(context).width < 900) {
-      // Phone layout hides the login card behind a button: open it directly.
-      _push(LoginScreen(api: _api));
-    }
+    await _api.restore();
+    if (mounted) setState(() {});
   }
 
   @override
@@ -106,7 +98,7 @@ class _EntranceScreenState extends State<EntranceScreen> with TickerProviderStat
       });
 
   Future<void> _openTeamHome() async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TeamHomeScreen(api: _api)));
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RulesScreen.entry(_api)));
     if (mounted) setState(() {});
   }
 
@@ -189,6 +181,7 @@ class _EntranceScreenState extends State<EntranceScreen> with TickerProviderStat
               ),
             ],
           ),
+          const Positioned.fill(child: SantaFlight()),
         ],
       ),
     );

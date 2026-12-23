@@ -1,15 +1,23 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show PointMode;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'commentary_strip.dart';
+import 'final_call.dart';
 import 'sabotage_layer.dart';
+import 'santa_flight.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'winner_reveal.dart';
+
+part 'christmas_board.dart';
+part 'sea_board.dart';
 
 /// TV leaderboard: every team's position, live progress through the rounds and
 /// score, with motion graphics. Nothing to click; it refreshes itself, animates
@@ -30,8 +38,6 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
   // Shared clocks for all the looping effects (one ticker each, not one per row).
   late final AnimationController _loop =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 3000))..repeat();
-  late final AnimationController _sweep =
-      AnimationController(vsync: this, duration: const Duration(seconds: 9))..repeat();
   late final AnimationController _ambient =
       AnimationController(vsync: this, duration: const Duration(seconds: 40))..repeat();
 
@@ -46,6 +52,7 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
 
   final List<_Event> _feed = [];
   final Map<String, DateTime> _climbedAt = {};
+  final Map<String, Color> _colors = {}; // team code to sail colour
   int _lastAttack = -1; // newest Round 7 attack already shown
 
   @override
@@ -61,7 +68,6 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     SabotageLayer.suspended.value = false;
     _poll?.cancel();
     _loop.dispose();
-    _sweep.dispose();
     _ambient.dispose();
     _bannerCtl.dispose();
     super.dispose();
@@ -73,6 +79,10 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
       if (!mounted) return;
       final old = _dash;
       setState(() {
+        final fresh = [for (final (t, _) in d.standings()) if (!_colors.containsKey(t.code)) t.code]..sort();
+        for (final code in fresh) {
+          _colors[code] = _sails[_colors.length % _sails.length];
+        }
         if (old != null) _diff(old, d);
         _attacks(d);
         _breaches(d);
@@ -128,26 +138,25 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
       }
       // One celebration per team per refresh, however much happened at once.
       final gained = cleared.fold<int>(0, (a, p) => a + p.score);
-      final pts = gained > 0 ? '+$gained points  ·  ' : '';
+      final moment = (color: _colors[t.code] ?? _sails.first, place: r.position, gold: gained);
+      final place = !climbed
+          ? ''
+          : r.position == 1
+              ? 'Takes the lead'
+              : 'Up to ${_ordinal(r.position)} place';
       if (t.finished && !o.team.finished) {
         _addFeed(_Event(_Kind.clear, t.teamName, '${t.teamName} finished every round'));
         _bannerQueue.add(_Event(_Kind.clear, t.teamName, '',
-            title: 'Finished the hunt', detail: '${t.totalScore} points  ·  #${r.position} so far'));
-      } else if (climbed && r.position == 1) {
-        _bannerQueue.add(_Event(_Kind.climb, t.teamName, '',
-            title: 'New leader', detail: '${pts}Now #1'));
+            title: 'Finished the hunt', detail: '${t.totalScore} gold coins  ·  #${r.position} so far'));
       } else if (cleared.isNotEmpty) {
         final one = cleared.length == 1;
+        final rn = cleared.first.round;
         _bannerQueue.add(_Event(_Kind.clear, t.teamName, '',
-            title: one ? 'Round ${cleared.first.round} cleared' : '${cleared.length} rounds cleared',
-            detail: climbed
-                ? '${pts}Now #${r.position}'
-                : one
-                    ? '$pts${names[cleared.first.round] ?? ''}'
-                    : '+$gained points'));
+            title: 'finished ${one ? names[rn] ?? 'Round $rn' : '${cleared.length} rounds'}',
+            detail: place,
+            moment: moment));
       } else if (climbed && r.position <= 3) {
-        _bannerQueue.add(_Event(_Kind.climb, t.teamName, '',
-            title: 'Overtake!', detail: 'Up ${o.position - r.position}  ·  Now #${r.position}'));
+        _bannerQueue.add(_Event(_Kind.climb, t.teamName, '', detail: place, moment: moment));
       }
     }
     while (_bannerQueue.length > 4) {
@@ -170,7 +179,7 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     final fresh = d.marketFeed.where((e) => e.id > _lastAttack).toList()..sort((a, b) => a.id.compareTo(b.id));
     for (final e in fresh) {
       final verb = verbs[e.item] ?? e.item;
-      final robbed = e.item == 'steal' ? ' of ${e.amount} pts' : '';
+      final robbed = e.item == 'steal' ? ' of ${e.amount} gold' : '';
       switch (e.result) {
         case 'blocked':
           _addFeed(_Event(_Kind.attack, e.targetName,
@@ -211,30 +220,10 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     _breachesPrimed = true;
   }
 
-  /// Real teams only (the organisers' test account is hidden), ranked by
-  /// score then rounds completed; ties share a position.
-  static List<_Row> _standings(Dashboard d) {
-    final teams = d.teams.where((t) => !t.isTest).toList()
-      ..sort((a, b) {
-        final s = b.totalScore.compareTo(a.totalScore);
-        if (s != 0) return s;
-        final c = b.completed.compareTo(a.completed);
-        if (c != 0) return c;
-        return a.teamName.toLowerCase().compareTo(b.teamName.toLowerCase());
-      });
-    final rows = <_Row>[];
-    var pos = 0;
-    (int, int)? prev;
-    for (var i = 0; i < teams.length; i++) {
-      final key = (teams[i].totalScore, teams[i].completed);
-      if (key != prev) {
-        pos = i + 1;
-        prev = key;
-      }
-      rows.add(_Row(teams[i], pos, i));
-    }
-    return rows;
-  }
+  /// Real teams only (the organisers' test account is hidden), as the server
+  /// ranks them: finishers first, then gold; ties share a position.
+  static List<_Row> _standings(Dashboard d) =>
+      [for (final (i, (team, place)) in d.standings().indexed) _Row(team, place, i)];
 
   /// Ticker lines: recent events first, then a live summary so it never runs dry.
   List<_Event> _tickerItems() {
@@ -244,7 +233,7 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
       final rows = _standings(d);
       if (rows.isNotEmpty && rows.first.team.totalScore > 0) {
         items.add(_Event(_Kind.info, '',
-            '${rows.first.team.teamName} leads with ${rows.first.team.totalScore} pts'));
+            '${rows.first.team.teamName} leads with ${rows.first.team.totalScore} gold'));
       }
       for (final r in d.rounds.where((r) => r.status == 'live' && r.revealed)) {
         final playing = rows
@@ -256,6 +245,7 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
             'Round ${r.number} · ${r.name}: $playing ${playing == 1 ? 'team' : 'teams'} playing'));
       }
       items.add(_Event(_Kind.join, '', '${rows.length} teams in the hunt'));
+      items.add(_Event(_Kind.info, '', 'Finish every round to rank first, then most gold wins'));
     }
     return items;
   }
@@ -276,10 +266,6 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
               // Everything scales with the screen so it reads from across a room.
               final u = (screen.maxWidth / 1600).clamp(0.55, 2.2);
               final pad = 34.0 * u;
-              // Round columns share what is left after position, a readable team
-              // column and the score, so 9+ rounds never squeeze the names out.
-              final n = math.max(1, _dash?.rounds.length ?? 9);
-              _wRoundNow = ((screen.maxWidth - 2 * pad - 48 * u - (_wPos + _wTime + _wScore + 330) * u) / n / u).clamp(70.0, _wRound);
               return Stack(
                 children: [
                   const Positioned.fill(child: HuntBackdrop()),
@@ -291,22 +277,54 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                         children: [
                           _Header(dash: _dash, offline: _offline, u: u),
                           SizedBox(height: 16 * u),
+                          if (_dash?.finalCall case final c?) ...[
+                            FinalCallBar(c, watching: true, scale: 1.7 * u),
+                            SizedBox(height: 14 * u),
+                          ],
                           Expanded(child: _body(u)),
                           SizedBox(height: 14 * u),
-                          _FeedTicker(items: _tickerItems(), u: u),
+                          CommentaryStrip(
+                            lines: _dash?.commentary ?? const [],
+                            u: u,
+                            child: _FeedTicker(items: _tickerItems(), u: u),
+                          ),
                         ],
                       ),
                     ),
                   ),
+                  if (kChristmas) ...[
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: 34 * u,
+                      child: IgnorePointer(
+                          child: RepaintBoundary(child: CustomPaint(painter: _LightsPainter(_ambient, u)))),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: 13 * u,
+                      child: IgnorePointer(child: RepaintBoundary(child: CustomPaint(painter: _LedgePainter(u, 5)))),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                          child: RepaintBoundary(child: CustomPaint(painter: _SnowPainter(_ambient, u)))),
+                    ),
+                  ],
+                  const Positioned.fill(child: SantaFlight(rest: Duration(seconds: 30))),
                   if (_banner != null)
                     Positioned.fill(
-                      child: _Banner(
-                        key: ValueKey(_banner),
-                        event: _banner!,
-                        anim: _bannerCtl,
-                        spin: _ambient,
-                        u: u,
-                      ),
+                      child: _banner!.moment != null
+                          ? _Ribbon(key: ValueKey(_banner), event: _banner!, anim: _bannerCtl, u: u)
+                          : _Banner(
+                              key: ValueKey(_banner),
+                              event: _banner!,
+                              anim: _bannerCtl,
+                              spin: _ambient,
+                              u: u,
+                            ),
                     ),
                 ],
               );
@@ -348,59 +366,39 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     }
 
     final ordered = [...rows.where((r) => !climbing(r)), ...rows.where(climbing)];
-    // One sheet of the captain's ledger holds every team. The border is painted,
-    // not laid out, so the column widths above stay exact.
-    return DecoratedBox(
+    // The border is painted, not laid out, so the board keeps the full width.
+    final board = DecoratedBox(
       decoration: BoxDecoration(
         color: HuntColors.panel,
-        border: Border.all(color: HuntColors.muted, width: 2),
         boxShadow: [
           BoxShadow(color: _shade.withValues(alpha: 0.28), blurRadius: 26 * u, offset: Offset(0, 10 * u)),
         ],
       ),
-      child: Padding(
-        padding: EdgeInsets.only(top: 10 * u, bottom: 4 * u),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _ColumnLabels(rounds: d.rounds, u: u),
-            SizedBox(height: 6 * u),
-            Expanded(
-              child: LayoutBuilder(builder: (context, box) {
-                // Rows share the height so every team fits on one screen.
-                final slots = rows.length < 6 ? 6 : rows.length;
-                final rowH = (box.maxHeight / slots).clamp(44.0, 150.0 * u);
-                final gap = rowH * 0.09;
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned.fill(child: CustomPaint(painter: _LedgerPainter(rowH, gap))),
-                    for (final r in ordered)
-                      AnimatedPositioned(
-                        key: ValueKey(r.team.code),
-                        duration: const Duration(milliseconds: 1200),
-                        curve: Curves.easeInOutCubicEmphasized,
-                        left: 0,
-                        right: 0,
-                        top: r.index * rowH,
-                        height: rowH - gap,
-                        child: _TeamRow(
-                          row: r,
-                          rounds: d.rounds,
-                          u: u,
-                          h: rowH - gap,
-                          loop: _loop,
-                          sweep: _sweep,
-                        ),
-                      ),
-                  ],
-                );
-              }),
-            ),
-          ],
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(border: Border.all(color: HuntColors.muted, width: 2)),
+        child: _SeaBoard(
+          rows: rows,
+          ordered: ordered,
+          rounds: d.rounds,
+          colors: _colors,
+          u: u,
+          loop: _loop,
+          ambient: _ambient,
         ),
       ),
     );
+    if (!kChristmas) return board;
+    return Stack(clipBehavior: Clip.none, fit: StackFit.expand, children: [
+      board,
+      Positioned(
+        left: 0,
+        right: 0,
+        top: -11 * u,
+        height: 12 * u,
+        child: IgnorePointer(child: RepaintBoundary(child: CustomPaint(painter: _LedgePainter(u, 2)))),
+      ),
+    ]);
   }
 }
 
@@ -415,12 +413,15 @@ class _Row {
 enum _Kind { clear, start, climb, join, info, attack }
 
 class _Event {
-  _Event(this.kind, this.team, this.text, {this.title = '', this.detail = ''});
+  _Event(this.kind, this.team, this.text, {this.title = '', this.detail = '', this.moment});
   final _Kind kind;
   final String team;
   final String text;
   final String title;
   final String detail;
+
+  /// Set for a finished round or an overtake: shown on the ribbon, not full screen.
+  final ({Color color, int place, int gold})? moment;
 }
 
 /// Bright leaf gold: only for coins, confetti and washes, never for text.
@@ -471,13 +472,6 @@ void _dashed(Canvas canvas, Path path, Paint paint, {double on = 7, double off =
   }
 }
 
-// Column widths, shared by the labels and the rows (multiplied by u).
-const double _wPos = 104;
-const double _wTime = 132;
-const double _wScore = 150;
-const double _wRound = 158;
-double _wRoundNow = _wRound;
-
 double _bump(double t) => t <= 0 || t >= 1 ? 0 : math.sin(math.pi * t);
 
 // ------------------------------------------------------------------ header
@@ -489,7 +483,6 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final live = dash?.rounds.where((r) => r.status == 'live').toList() ?? const [];
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: const Duration(milliseconds: 1100),
@@ -552,31 +545,10 @@ class _Header extends StatelessWidget {
                         icon: Icons.flag_rounded,
                         pulse: dash!.hunt.running,
                       )
-                : live.isNotEmpty
-                    ? _Pill(
-                        key: ValueKey('live${live.map((r) => r.number).join()}'),
-                        u: u,
-                        color: HuntColors.seal,
-                        text: live.length == 1
-                            ? 'Round ${live.first.number} live · ${live.first.name}'
-                            : '${live.length} rounds live',
-                        pulse: true,
-                      )
-                    : dash == null
-                        ? const SizedBox.shrink()
-                        : _Pill(
-                            key: const ValueKey('wait'),
-                            u: u,
-                            color: HuntColors.gold,
-                            text: dash!.rounds.isNotEmpty &&
-                                    dash!.rounds.every((r) => r.status == 'closed')
-                                ? 'Hunt complete'
-                                : 'Next round starting soon',
-                            icon: Icons.schedule_rounded,
-                          ),
+                : const SizedBox.shrink(),
           ),
           SizedBox(width: 24 * u),
-          _Clock(u: u),
+          if (dash != null) _GoldFound(gold: _goldFound(dash!), u: u),
         ],
       ),
     );
@@ -664,160 +636,26 @@ class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixi
   }
 }
 
-class _Clock extends StatefulWidget {
-  const _Clock({required this.u});
-  final double u;
-
-  @override
-  State<_Clock> createState() => _ClockState();
-}
-
-class _ClockState extends State<_Clock> {
-  late Timer _t;
-  DateTime _now = DateTime.now();
-
-  @override
-  void initState() {
-    super.initState();
-    _t = Timer.periodic(
-        const Duration(milliseconds: 500), (_) => setState(() => _now = DateTime.now()));
-  }
-
-  @override
-  void dispose() {
-    _t.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    String two(int v) => v.toString().padLeft(2, '0');
-    final style = _text(36 * widget.u);
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Text(two(_now.hour), style: style),
-      AnimatedOpacity(
-        opacity: _now.millisecond < 500 ? 1 : 0.2,
-        duration: const Duration(milliseconds: 200),
-        child: Text(':', style: style),
-      ),
-      Text(two(_now.minute), style: style),
-    ]);
-  }
-}
-
-// ------------------------------------------------------------- column labels
-class _ColumnLabels extends StatelessWidget {
-  const _ColumnLabels({required this.rounds, required this.u});
-  final List<RoundInfo> rounds;
-  final double u;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = _text(19 * u, color: HuntColors.muted);
-    return Container(
-      margin: EdgeInsets.symmetric(horizontal: 14 * u),
-      padding: EdgeInsets.fromLTRB(10 * u, 0, 10 * u, 7 * u),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: HuntColors.muted, width: 2 * u)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          SizedBox(width: _wPos * u, child: Text('Place', style: s)),
-          Expanded(child: Text('Team', style: s)),
-          for (final r in rounds)
-            SizedBox(
-              width: _wRoundNow * u,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 5 * u),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (r.status == 'live' && r.revealed) ...[
-                            _PulseDot(color: HuntColors.seal, size: 10 * u),
-                            SizedBox(width: 6 * u),
-                          ],
-                          Text('Round ${r.number}',
-                              style: _text(18 * u,
-                                  height: 1.1,
-                                  color: r.status == 'live' && r.revealed ? HuntColors.seal : HuntColors.parchment)),
-                        ],
-                      ),
-                    ),
-                    // Both lines are always reserved so the headings stay level.
-                    SizedBox(
-                      height: 33 * u,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.topCenter,
-                        child: Text(r.revealed ? _twoLines(r.name) : 'Sealed',
-                            textAlign: TextAlign.center,
-                            style: _text(13.5 * u,
-                                height: 1.05,
-                                weight: FontWeight.w600,
-                                color: r.status == 'live' && r.revealed ? HuntColors.seal : HuntColors.muted)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          SizedBox(width: _wTime * u, child: Text('Game time', textAlign: TextAlign.right, style: s)),
-          SizedBox(width: _wScore * u, child: Text('Score', textAlign: TextAlign.right, style: s)),
-        ],
-      ),
-    );
-  }
-}
-
-/// Dashed ink rules between the ledger entries, carried on down the page where
-/// there are no teams yet.
-class _LedgerPainter extends CustomPainter {
-  _LedgerPainter(this.rowH, this.gap);
-  final double rowH;
-  final double gap;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final ink = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..color = HuntColors.muted.withValues(alpha: 0.6);
-    for (var y = rowH - gap / 2; y < size.height - 5; y += rowH) {
-      _dashed(
-          canvas,
-          Path()
-            ..moveTo(14, y)
-            ..lineTo(size.width - 14, y),
-          ink);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _LedgerPainter o) => o.rowH != rowH || o.gap != gap;
-}
-
 // ------------------------------------------------------------------ team row
 class _TeamRow extends StatefulWidget {
   const _TeamRow({
     required this.row,
     required this.rounds,
-    required this.u,
+    required this.best,
+    required this.gap,
+    required this.color,
+    required this.plan,
     required this.h,
     required this.loop,
-    required this.sweep,
   });
   final _Row row;
   final List<RoundInfo> rounds;
-  final double u;
+  final Map<int, int> best; // most gold in each round
+  final String gap; // "560 behind"
+  final Color color;
+  final _SeaPlan plan;
   final double h;
   final Animation<double> loop;
-  final Animation<double> sweep;
 
   @override
   State<_TeamRow> createState() => _TeamRowState();
@@ -829,6 +667,8 @@ class _TeamRowState extends State<_TeamRow> with TickerProviderStateMixin {
   late final AnimationController _flash =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
   late final AnimationController _pop =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  late final AnimationController _coins =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
   Timer? _introTimer;
   Timer? _rankTimer;
@@ -853,6 +693,7 @@ class _TeamRowState extends State<_TeamRow> with TickerProviderStateMixin {
       _pop.forward(from: 0);
       _flash.forward(from: 0);
     }
+    if (n.team.completed > o.team.completed) _coins.forward(from: 0);
     if (n.position != o.position) {
       _rankDelta = o.position - n.position;
       if (_rankDelta > 0) _flash.forward(from: 0);
@@ -870,6 +711,7 @@ class _TeamRowState extends State<_TeamRow> with TickerProviderStateMixin {
     _intro.dispose();
     _flash.dispose();
     _pop.dispose();
+    _coins.dispose();
     super.dispose();
   }
 
@@ -877,106 +719,89 @@ class _TeamRowState extends State<_TeamRow> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final t = widget.row.team;
     final pos = widget.row.position;
-    final u = widget.u;
+    final plan = widget.plan;
+    final u = plan.u;
     final scored = t.totalScore > 0;
     final medal = scored && pos <= 3 ? _medals[pos - 1] : null;
     final accent = medal ?? HuntColors.muted;
     final leader = scored && pos == 1;
     // Text sizes follow the row height so 3 teams or 10 teams both look right.
-    final f = (widget.h / 100).clamp(0.45, 1.4 * u);
-    final rounds = widget.rounds;
+    final f = (widget.h / 100).clamp(0.4, 0.95 * u);
+    final small = _text(21 * f, color: HuntColors.muted, weight: FontWeight.w600, height: 1.15);
 
-    final content = Padding(
-      padding: EdgeInsets.symmetric(horizontal: 24 * u),
-      child: Row(
-        children: [
-          SizedBox(
-            width: _wPos * u,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: _PositionBadge(
-                  position: pos, medal: medal, f: f, rankDelta: _rankDelta),
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(right: 18 * u),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      if (leader) ...[
-                        _Crown(loop: widget.loop, size: 32 * f),
-                        SizedBox(width: 10 * f),
-                      ],
+    final content = Row(
+      children: [
+        SizedBox(
+          width: _wLeft * u,
+          child: Padding(
+            padding: EdgeInsets.only(left: 16 * u, right: 12 * u),
+            child: Row(children: [
+              _PositionBadge(position: pos, medal: medal, f: f, rankDelta: _rankDelta),
+              SizedBox(width: 20 * f),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
                       // Long names shrink to fit rather than being cut off.
                       Flexible(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
-                          child: Text(t.teamName,
-                              maxLines: 1,
-                              style: _title(38 * f, height: 1.25)),
+                          child: Text(t.teamName, maxLines: 1, style: _title(31 * f, height: 1.2)),
                         ),
                       ),
-                    ],
-                  ),
-                  SizedBox(height: 5 * f),
-                  _ProgressBar(done: t.completed, total: rounds.length, f: f),
-                ],
-              ),
-            ),
-          ),
-          for (final r in rounds)
-            SizedBox(
-              width: _wRoundNow * u,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 5 * u),
-                child: _RoundCell(
-                  progress: t.rounds.firstWhere((p) => p.round == r.number,
-                      orElse: () => RoundProgress(r.number, 'pending', 0)),
-                  f: f,
-                  loop: widget.loop,
-                ),
-              ),
-            ),
-          SizedBox(
-            width: _wTime * u,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    GameClockText(t.clock,
-                        style: _text(30 * f,
-                            height: 1.1,
-                            weight: FontWeight.w800,
-                            color: !t.clock.started
-                                ? HuntColors.muted
-                                : t.clock.running
-                                    ? HuntColors.parchment
-                                    : HuntColors.forest)),
-                    if (t.clock.started && !t.clock.running)
-                      Text('Final', style: _text(17 * f, height: 1.1, color: HuntColors.forest)),
+                    ]),
+                    SizedBox(height: 2 * f),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(_whereabouts(t, widget.rounds), maxLines: 1, style: small),
+                    ),
                   ],
                 ),
               ),
+            ]),
+          ),
+        ),
+        SizedBox(
+          width: plan.width,
+          height: widget.h,
+          child: _Lane(
+            team: t,
+            position: pos,
+            rounds: widget.rounds,
+            best: widget.best,
+            color: widget.color,
+            plan: plan,
+            h: widget.h,
+            loop: widget.loop,
+          ),
+        ),
+        SizedBox(
+          width: _wRight * u,
+          child: Padding(
+            padding: EdgeInsets.only(left: 12 * u, right: 18 * u),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                _Score(score: t.totalScore, f: f * 0.88, flash: _flash),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(children: [
+                    GameClockText(t.clock,
+                        style: t.clock.started && !t.clock.running
+                            ? small.copyWith(color: HuntColors.forest, fontWeight: FontWeight.w800)
+                            : small),
+                    if (widget.gap.isNotEmpty) Text(', ${widget.gap}', maxLines: 1, style: small),
+                  ]),
+                ),
+              ],
             ),
           ),
-          SizedBox(
-            width: _wScore * u,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: _Score(score: t.totalScore, f: f, flash: _flash),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
 
     final body = Stack(
@@ -985,36 +810,43 @@ class _TeamRowState extends State<_TeamRow> with TickerProviderStateMixin {
         Positioned.fill(
           child: CustomPaint(
             painter: _RowFx(
-              sweep: widget.sweep,
+              left: _wLeft * u,
+              right: _wRight * u,
               flash: _flash,
               accent: accent,
               medal: medal != null,
               leader: leader,
-              order: widget.row.index,
             ),
           ),
         ),
         Positioned.fill(child: content),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _CoinsPainter(_coins, _wLeft * u + plan.x(_sailed(t, widget.rounds)), u),
+            ),
+          ),
+        ),
         Positioned(
-          right: 24 * u,
-          top: -18 * f,
+          // Over the shore, clear of the gold totals.
+          right: (_wRight + 6) * u,
+          top: 34 * f,
           child: _DeltaPopup(anim: _pop, delta: _delta, f: f),
         ),
       ],
     );
 
     return AnimatedBuilder(
-      animation: Listenable.merge([_intro, _flash]),
+      animation: _intro,
       child: body,
       builder: (_, child) {
         final v = Curves.easeOutCubic.transform(_intro.value);
-        final punch = 1 + 0.025 * _bump(_flash.value);
         return Opacity(
           opacity: _intro.value.clamp(0.0, 1.0),
           child: Transform.translate(
             offset: Offset(-160 * u * (1 - v), 0),
             child: Transform.scale(
-              scale: (0.92 + 0.08 * v) * punch,
+              scale: 0.92 + 0.08 * v,
               alignment: Alignment.centerLeft,
               child: child,
             ),
@@ -1025,110 +857,45 @@ class _TeamRowState extends State<_TeamRow> with TickerProviderStateMixin {
   }
 }
 
-/// Row background: a strip of ledger paper, a coloured wash for the top three,
-/// a double ink rule round the leader, and a wash of gold on new points.
+/// Row background: paper at both ends with a wash for the top three, gold
+/// water for the leader, and a flash of gold on new points.
 class _RowFx extends CustomPainter {
   _RowFx({
-    required this.sweep,
+    required this.left,
+    required this.right,
     required this.flash,
     required this.accent,
     required this.medal,
     required this.leader,
-    required this.order,
-  }) : super(repaint: Listenable.merge([if (medal) sweep, flash]));
-  final Animation<double> sweep;
+  }) : super(repaint: flash);
+  final double left;
+  final double right;
   final Animation<double> flash;
   final Color accent;
   final bool medal;
   final bool leader;
-  final int order;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Inset so the ledger's own border shows at the sides.
-    final rect = Rect.fromLTRB(5, 0, size.width - 5, size.height);
+    final w = size.width, h = size.height;
     final fl = _bump(flash.value);
-
-    if (fl > 0) {
-      canvas.drawRect(
-        rect.shift(const Offset(0, 5)),
-        Paint()
-          ..color = _shade.withValues(alpha: 0.4 * fl)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
-      );
-    }
-
-    canvas.drawRect(rect, Paint()..color = HuntColors.panel);
-    if (medal) {
-      canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = LinearGradient(colors: [
-            accent.withValues(alpha: leader ? 0.30 : 0.22),
-            accent.withValues(alpha: leader ? 0.08 : 0.03),
-          ]).createShader(rect),
-      );
-      // A candle passing over the page now and then.
-      final phase = (sweep.value - order * 0.035) % 1.0;
-      if (phase < 0.3) {
-        canvas.save();
-        canvas.clipRect(rect);
-        final cx = (-0.2 + phase / 0.3 * 1.4) * size.width;
-        final bw = size.width * 0.16;
-        final band = Rect.fromLTWH(cx - bw, 0, bw * 2, size.height);
-        canvas.drawRect(
-          band,
-          Paint()
-            ..shader = LinearGradient(colors: [
-              HuntColors.panelHi.withValues(alpha: 0),
-              HuntColors.panelHi.withValues(alpha: 0.55),
-              HuntColors.panelHi.withValues(alpha: 0),
-            ]).createShader(band),
-        );
-        canvas.restore();
+    for (final side in [Rect.fromLTWH(0, 0, left, h), Rect.fromLTWH(w - right, 0, right, h)]) {
+      canvas.drawRect(side, Paint()..color = HuntColors.panel);
+      if (medal) {
+        canvas.drawRect(side, Paint()..color = leader ? _prize.withValues(alpha: 0.42) : accent.withValues(alpha: 0.10));
       }
+      canvas.drawLine(side.bottomLeft + const Offset(0, -0.5), side.bottomRight + const Offset(0, -0.5),
+          Paint()..color = HuntColors.line.withValues(alpha: 0.7));
     }
-    if (fl > 0) canvas.drawRect(rect, Paint()..color = _leaf.withValues(alpha: 0.4 * fl));
-
-    if (leader || fl > 0) {
-      final rule = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4
-        ..color = accent.withValues(alpha: leader ? 1 : fl);
-      canvas.drawRect(rect.deflate(1.2), rule);
-      if (leader) {
-        rule
-          ..strokeWidth = 1
-          ..color = accent.withValues(alpha: 0.6);
-        canvas.drawRect(rect.deflate(5), rule);
-      }
+    if (leader) {
+      canvas.drawRect(Rect.fromLTWH(left, 0, w - left - right, h), Paint()..color = _prize.withValues(alpha: 0.24));
     }
+    if (fl > 0) canvas.drawRect(Offset.zero & size, Paint()..color = _leaf.withValues(alpha: 0.35 * fl));
   }
 
   @override
   bool shouldRepaint(covariant _RowFx o) =>
-      o.accent != accent || o.medal != medal || o.leader != leader || o.order != order || o.flash != flash;
-}
-
-class _Crown extends StatelessWidget {
-  const _Crown({required this.loop, required this.size});
-  final Animation<double> loop;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: loop,
-      builder: (_, child) {
-        final a = loop.value * 2 * math.pi;
-        return Transform.translate(
-          offset: Offset(0, math.sin(a) * size * 0.06),
-          child: Transform.rotate(angle: math.sin(a) * 0.1, child: child),
-        );
-      },
-      child: Icon(Icons.emoji_events_rounded, color: _medals[0], size: size),
-    );
-  }
+      o.left != left || o.right != right || o.accent != accent || o.medal != medal || o.leader != leader || o.flash != flash;
 }
 
 class _PositionBadge extends StatelessWidget {
@@ -1269,7 +1036,7 @@ class _RankChip extends StatelessWidget {
   }
 }
 
-/// "+120" that floats up out of the score and fades away.
+/// "+120" and a coin that float up out of the gold total and fade away.
 class _DeltaPopup extends StatelessWidget {
   const _DeltaPopup({required this.anim, required this.delta, required this.f});
   final Animation<double> anim;
@@ -1303,8 +1070,12 @@ class _DeltaPopup extends StatelessWidget {
                           color: _shade.withValues(alpha: 0.35), blurRadius: 10 * f, offset: Offset(0, 4 * f)),
                     ],
                   ),
-                  child: Text('+$delta',
-                      style: _text(38 * f, color: HuntColors.cream, weight: FontWeight.w800, height: 1.2)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text('+$delta',
+                        style: _text(38 * f, color: HuntColors.cream, weight: FontWeight.w800, height: 1.2)),
+                    SizedBox(width: 8 * f),
+                    GoldCoin(size: 32 * f),
+                  ]),
                 ),
               ),
             ),
@@ -1336,424 +1107,21 @@ class _Score extends StatelessWidget {
             curve: Curves.easeOutExpo,
             builder: (_, v, _) => FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text('${v.round()}',
-                  style: _text(54 * f,
-                      weight: FontWeight.w800,
-                      height: 1.1,
-                      color: Color.lerp(HuntColors.gold, HuntColors.seal, b)!)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                GoldCoin(size: 47 * f),
+                SizedBox(width: 9 * f),
+                Text('${v.round()}',
+                    style: _text(54 * f,
+                        weight: FontWeight.w800,
+                        height: 1.1,
+                        color: Color.lerp(HuntColors.gold, HuntColors.seal, b)!)),
+              ]),
             ),
           ),
         );
       },
     );
   }
-}
-
-/// Overall progress (rounds completed out of all rounds), drawn as a route
-/// across the map that is inked in as rounds are finished.
-class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({required this.done, required this.total, required this.f});
-  final int done;
-  final int total;
-  final double f;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: done.toDouble()),
-            duration: const Duration(milliseconds: 1800),
-            curve: Curves.easeOutCubic,
-            builder: (_, v, _) => SizedBox(
-              height: 16 * f,
-              child: CustomPaint(
-                  size: Size.infinite, painter: _RoutePainter(done: v, total: total, color: HuntColors.forest)),
-            ),
-          ),
-        ),
-        SizedBox(width: 12 * f),
-        Text('$done of $total', style: _text(19 * f, height: 1.1)),
-      ],
-    );
-  }
-}
-
-/// A dashed route to a red X: the part already travelled is solid, each step
-/// is a stop, and a ring marks where the team is now ([loop] makes it ripple).
-class _RoutePainter extends CustomPainter {
-  _RoutePainter({required this.done, required this.total, required this.color, this.loop}) : super(repaint: loop);
-  final double done;
-  final int total;
-  final Color color;
-  final Animation<double>? loop;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final h = size.height;
-    final y = h / 2;
-    final left = h * 0.45;
-    final right = size.width - h * 0.45;
-    if (right <= left) return;
-    final v = total <= 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
-    final at = left + (right - left) * v;
-
-    _dashed(
-        canvas,
-        Path()
-          ..moveTo(at, y)
-          ..lineTo(right, y),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(1.4, h * 0.14)
-          ..color = HuntColors.muted.withValues(alpha: 0.75),
-        on: math.max(3, h * 0.36),
-        off: math.max(2, h * 0.26));
-    canvas.drawLine(
-        Offset(left, y),
-        Offset(at, y),
-        Paint()
-          ..strokeWidth = math.max(2.4, h * 0.3)
-          ..strokeCap = StrokeCap.round
-          ..color = color);
-
-    // A stop per step, when there is room for them.
-    if (total > 1 && (right - left) / total > h * 0.8) {
-      for (var i = 1; i < total; i++) {
-        final c = Offset(left + (right - left) * i / total, y);
-        final passed = done >= i - 0.01;
-        canvas.drawCircle(c, h * 0.27, Paint()..color = passed ? color : HuntColors.panelHi);
-        canvas.drawCircle(
-            c,
-            h * 0.27,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = math.max(1, h * 0.09)
-              ..color = passed ? color : HuntColors.muted);
-      }
-    }
-
-    final x = Paint()
-      ..strokeWidth = math.max(2, h * 0.2)
-      ..strokeCap = StrokeCap.round
-      ..color = HuntColors.seal;
-    final k = h * 0.32;
-    canvas.drawLine(Offset(right - k, y - k), Offset(right + k, y + k), x);
-    canvas.drawLine(Offset(right + k, y - k), Offset(right - k, y + k), x);
-    if (v >= 1) return;
-
-    final here = Offset(at, y);
-    final l = loop;
-    if (l != null) {
-      final p = (l.value * 2) % 1.0;
-      canvas.drawCircle(
-          here,
-          h * (0.45 + 0.45 * p),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4
-            ..color = color.withValues(alpha: 1 - p));
-    }
-    canvas.drawCircle(here, h * 0.42, Paint()..color = color);
-    canvas.drawCircle(here, h * 0.18, Paint()..color = HuntColors.cream);
-  }
-
-  @override
-  bool shouldRepaint(covariant _RoutePainter o) => o.done != done || o.total != total || o.color != color;
-}
-
-// ---------------------------------------------------------------- round cell
-/// One round for one team. Flips over when its state changes; clearing a round
-/// throws up flecks of wax and gold.
-class _RoundCell extends StatefulWidget {
-  const _RoundCell({
-    required this.progress,
-    required this.f,
-    required this.loop,
-  });
-  final RoundProgress progress;
-  final double f;
-  final Animation<double> loop;
-
-  @override
-  State<_RoundCell> createState() => _RoundCellState();
-}
-
-class _RoundCellState extends State<_RoundCell> with TickerProviderStateMixin {
-  late final AnimationController _burst =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
-  // A quick pop whenever the team clears a step inside the round.
-  late final AnimationController _step =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
-
-  @override
-  void didUpdateWidget(covariant _RoundCell old) {
-    super.didUpdateWidget(old);
-    if (old.progress.status != 'completed' && widget.progress.status == 'completed') {
-      _burst.forward(from: 0);
-    } else if (widget.progress.done > old.progress.done) {
-      _step.forward(from: 0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _burst.dispose();
-    _step.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final f = widget.f;
-    final status = widget.progress.status;
-    return Stack(
-      clipBehavior: Clip.none,
-      alignment: Alignment.center,
-      children: [
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 800),
-          switchInCurve: Curves.easeOutBack,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, anim) => AnimatedBuilder(
-            animation: anim,
-            child: child,
-            builder: (_, c) {
-              final v = anim.value;
-              return Opacity(
-                opacity: v.clamp(0.0, 1.0),
-                child: Transform(
-                  alignment: Alignment.center,
-                  transform: Matrix4.identity()
-                    ..setEntry(3, 2, 0.002)
-                    ..rotateX((1 - v) * math.pi / 2),
-                  child: c,
-                ),
-              );
-            },
-          ),
-          child: KeyedSubtree(key: ValueKey(status), child: _face(status, f)),
-        ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: CustomPaint(painter: _BurstPainter(_burst, f)),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _face(String status, double f) {
-    final h = 60 * f;
-    switch (status) {
-      case 'completed':
-        // Stamped by hand, so never quite straight.
-        return Transform.rotate(
-          angle: widget.progress.round.isEven ? 0.035 : -0.045,
-          child: SizedBox(
-            height: h,
-            child: CustomPaint(
-              painter: const _StampPainter(),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 7 * f),
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.check_rounded, color: HuntColors.forest, size: 24 * f),
-                        SizedBox(width: 4 * f),
-                        TweenAnimationBuilder<double>(
-                          tween: Tween(begin: 0, end: widget.progress.score.toDouble()),
-                          duration: const Duration(milliseconds: 1400),
-                          curve: Curves.easeOutCubic,
-                          builder: (_, v, _) => Text('${v.round()}',
-                              style: _text(29 * f, color: HuntColors.forest, weight: FontWeight.w800, height: 1.1)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      case 'in_progress':
-        return SizedBox(
-          height: h,
-          child: AnimatedBuilder(
-            animation: _step,
-            builder: (_, child) {
-              final k = _step.isAnimating ? math.sin(_step.value * math.pi) : 0.0;
-              return Transform.scale(
-                scale: 1 + 0.08 * k,
-                child: ColoredBox(color: _leaf.withValues(alpha: 0.4 * k), child: child),
-              );
-            },
-            child: CustomPaint(painter: _PlayingPainter(widget.loop), child: _playingFace(f)),
-          ),
-        );
-      default:
-        return SizedBox(
-          height: h,
-          child: Center(
-            child: Container(
-              width: 24 * f,
-              height: math.max(1.5, 3 * f),
-              color: HuntColors.muted.withValues(alpha: 0.45),
-            ),
-          ),
-        );
-    }
-  }
-}
-
-extension on _RoundCellState {
-  /// Live view of a round in play: which step the team is on, a small route
-  /// with a stop per step, and the points banked so far.
-  Widget _playingFace(double f) {
-    final p = widget.progress;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(7 * f, 5 * f, 7 * f, 6 * f),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          SizedBox(
-            height: 28 * f,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(p.total == 0 ? 'Playing' : _sentence(p.stepLabel),
-                      style: _text(21 * f, color: HuntColors.teal, weight: FontWeight.w800, height: 1.1)),
-                  if (p.score > 0) ...[
-                    SizedBox(width: 7 * f),
-                    Text('+${p.score}',
-                        style: _text(19 * f, color: HuntColors.gold, weight: FontWeight.w800, height: 1.1)),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          SizedBox(height: 4 * f),
-          SizedBox(
-            height: 13 * f,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(end: p.done.toDouble()),
-              duration: const Duration(milliseconds: 600),
-              curve: Curves.easeOutCubic,
-              builder: (_, done, _) => CustomPaint(
-                size: Size.infinite,
-                painter: _RoutePainter(done: done, total: p.total, color: HuntColors.teal, loop: widget.loop),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Finished round: a double-ruled rubber stamp in green ink.
-class _StampPainter extends CustomPainter {
-  const _StampPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(4)),
-        Paint()..color = HuntColors.forest.withValues(alpha: 0.12));
-    final ink = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..color = HuntColors.forest;
-    canvas.drawRRect(RRect.fromRectAndRadius(rect.deflate(1.1), const Radius.circular(4)), ink);
-    ink
-      ..strokeWidth = 0.9
-      ..color = HuntColors.forest.withValues(alpha: 0.6);
-    canvas.drawRRect(RRect.fromRectAndRadius(rect.deflate(4.5), const Radius.circular(2)), ink);
-  }
-
-  @override
-  bool shouldRepaint(covariant _StampPainter o) => false;
-}
-
-/// Round in play: a teal dashed outline that travels slowly round the cell.
-class _PlayingPainter extends CustomPainter {
-  _PlayingPainter(this.loop) : super(repaint: loop);
-  final Animation<double> loop;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawRect(rect, Paint()..color = HuntColors.teal.withValues(alpha: 0.11));
-    _dashed(
-        canvas,
-        Path()..addRect(rect.deflate(1)),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = HuntColors.teal,
-        on: 8,
-        off: 5,
-        phase: 1 - loop.value);
-  }
-
-  @override
-  bool shouldRepaint(covariant _PlayingPainter o) => o.loop != loop;
-}
-
-/// Flecks of wax and gold, and an ink ring, when a round is cleared.
-class _BurstPainter extends CustomPainter {
-  _BurstPainter(this.a, this.f) : super(repaint: a);
-  final Animation<double> a;
-  final double f;
-
-  static final _parts = List.generate(28, (i) {
-    final r = math.Random(i * 31 + 7);
-    return (
-      angle: i * 2 * math.pi / 28 + r.nextDouble() * 0.3,
-      dist: 0.55 + r.nextDouble() * 0.6,
-      size: 2.5 + r.nextDouble() * 3,
-      tint: i % 3,
-    );
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final t = a.value;
-    if (t <= 0 || t >= 1) return;
-    final c = size.center(Offset.zero);
-    final e = Curves.easeOutCubic.transform(t);
-    canvas.drawCircle(
-      c,
-      size.width * 0.3 + e * size.width * 0.7,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4 * f * (1 - t)
-        ..color = HuntColors.forest.withValues(alpha: (1 - t) * 0.9),
-    );
-    canvas.drawRect(Offset.zero & size, Paint()..color = _leaf.withValues(alpha: 0.5 * (1 - e)));
-    final p = Paint();
-    for (final s in _parts) {
-      final d = e * 110 * f * s.dist;
-      final pos =
-          c + Offset(math.cos(s.angle) * d * 1.4, math.sin(s.angle) * d + 60 * f * t * t);
-      p.color = switch (s.tint) {
-        0 => HuntColors.seal,
-        1 => _leaf,
-        _ => HuntColors.forest,
-      }
-          .withValues(alpha: (1 - t).clamp(0.0, 1.0));
-      canvas.drawCircle(pos, s.size * f * (1 - t * 0.7), p);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _BurstPainter o) => false;
 }
 
 // ------------------------------------------------------------------ banner

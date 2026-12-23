@@ -23,7 +23,7 @@
 
 Teams of five log in and work through ten sealed rounds. Finishing one reveals the next. They decode, race, sabotage their rivals, run around the office scanning QR codes, and finally try to talk five AI guards out of their passwords.
 
-**Most points wins** 🏆, and the TV opens the chest:
+**Finish every round, then most gold wins** 🏆 Crews that finish rank above crews that don't, and level crews are split by playing time. Then the TV opens the chest:
 
 <div align="center">
 <img src="docs/images/winner-reveal.gif" alt="The winner reveal: third place, second place, then a treasure chest bursts open and names the winning team" width="640">
@@ -38,7 +38,7 @@ Teams of five log in and work through ten sealed rounds. Finishing one reveals t
 | | |
 |---|---|
 | 👥 **Players** | Up to 10 teams of exactly 5 (a leader and 4 members) |
-| 💻 **Each team** | One laptop with a browser, plus 4 phones for Round 9. Phones also scan the stickers in Round 8 |
+| 💻 **Each team** | One laptop with a browser, plus 4 phones for Round 9. Any phone can scan the stickers in Round 8 |
 | 🖥️ **Organisers** | One host PC, and a TV or projector for the leaderboard |
 | 🖨️ **Round 8** | Printed QR stickers and a few good hiding places |
 
@@ -52,7 +52,7 @@ Teams of five log in and work through ten sealed rounds. Finishing one reveals t
 | 4 | 🌀 **Shifting Maze** | Escape three mazes whose tiles keep turning |
 | 5 | ⚡ **Rapid Fire Gauntlet** | 20 questions, 6 seconds each |
 | 6 | 🧊 **Shadow Lab** | Solve 12 timed 3D block puzzles |
-| 7 | 💰 **Black Market** | Earn coins, then freeze, flip, black out or rob your rivals |
+| 7 | 💰 **Black Market** | Earn silver, then freeze, flip, black out or rob your rivals |
 | 8 | 👻 **Ghost Signal** | Hunt real QR stickers around the office, and avoid the decoys |
 | 9 | 🗝️ **Five Keys** | Four phones and a laptop each show only part of the answer |
 | 10 | 🤖 **The Guardian** | Charm, trick or out-riddle five AI guards |
@@ -187,8 +187,10 @@ It is written for the original event PC. It expects the backend at `~/treasure-h
 1. 📺 Open **Live leaderboard** on the TV.
 2. ✍️ Register the teams. Each password is **shown only once**, so note it down.
 3. 🏁 On the organiser page, choose **Start the hunt**.
-4. 🛟 Is a team stuck? Open that round's console and choose **Let them move on**.
-5. 🏆 The winner reveal plays once every team finishes, or when you end the hunt.
+4. ⏸️ Need everyone's attention? As `admin`, choose **Pause the game** or **Send announcement**, on your home page or the organiser page. Both cover every screen and stop every clock until you choose **Resume**.
+5. 🛟 Is a team stuck? Open that round's console and choose **Let them move on**.
+6. 🏆 The winner reveal plays on the TV once every team finishes, or when you end the hunt. It also plays by itself if no other team reaches Round 10 within 10 minutes of the first team finishing it: the hunt ends and that team wins. Every screen shows the countdown, and **Cancel the countdown** on the organiser page stops it. Teams only see the place they finished in and their gold. It ends with **an award for every team**, such as fastest decoder, best saboteur and funniest Guardian chat (that one needs the Claude key).
+7. 🚫 A team broke the rules? On the organiser page, choose **Terminate** beside it. It is stopped at once in any round and leaves the leaderboard. **Bring back** undoes it.
 
 ## 🏗️ How it works
 

@@ -3,17 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'admin_screen.dart';
+import 'answer_book_screen.dart';
 import 'api.dart';
 import 'ghost_screen.dart';
 import 'guardian_screen.dart';
+import 'instructions_screen.dart';
 import 'keys_screen.dart';
 import 'market_screen.dart';
 import 'maze_screen.dart';
+import 'pause_controls.dart';
 import 'rapid_screen.dart';
 import 'round_console_screen.dart';
 import 'shadow_screen.dart';
 import 'spot_screen.dart';
-import 'store.dart';
+import 'rules_screen.dart';
+import 'santa_flight.dart';
 import 'theme.dart';
 import 'vault_screen.dart';
 import 'whisper_screen.dart';
@@ -42,15 +46,6 @@ class _TeamHomeScreenState extends State<TeamHomeScreen> {
     super.initState();
     _load();
     _poll = Timer.periodic(const Duration(seconds: 8), (_) => _load());
-    // A Ghost Signal QR scan brought us here: open Round 8 and send it.
-    final scan = HuntApi.pendingScan;
-    if (scan != null) {
-      HuntApi.pendingScan = null;
-      clearScanFromAddress();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _open(GhostScreen(api: widget.api, scanCode: scan));
-      });
-    }
   }
 
   @override
@@ -118,6 +113,7 @@ class _TeamHomeScreenState extends State<TeamHomeScreen> {
     final dash = _dash;
     final mine = dash?.teams.where((t) => t.code == me?.code).toList() ?? const [];
     final narrow = MediaQuery.sizeOf(context).width < 640;
+    final wide = MediaQuery.sizeOf(context).width >= 1100;
     return Scaffold(
       body: Stack(
         children: [
@@ -132,42 +128,96 @@ class _TeamHomeScreenState extends State<TeamHomeScreen> {
                 ),
                 child: SafeArea(
                   bottom: false,
-                  child: Row(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const HuntBackButton(),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: narrow
-                            ? Align(
-                                alignment: Alignment.centerLeft,
-                                child: Struck404(style: HuntFonts.display(fontSize: 21, letterSpacing: 1)),
-                              )
-                            : BrandTitle(style: HuntFonts.display(fontSize: 18, letterSpacing: 1)),
-                      ),
-                      IconButton(
-                        tooltip: 'Refresh',
-                        icon: const Icon(Icons.refresh_rounded, color: HuntColors.parchment, size: 20),
-                        onPressed: _load,
-                      ),
-                      if (HuntApi.isAdmin) ...[
-                        const SizedBox(width: 4),
-                        if (narrow)
-                          IconButton(
-                            tooltip: 'Organiser',
-                            icon: const Icon(Icons.admin_panel_settings_rounded, color: HuntColors.amber, size: 22),
-                            onPressed: () => _open(AdminScreen(api: widget.api)),
-                          )
-                        else
-                          GhostButton(
-                            icon: Icons.admin_panel_settings_rounded,
-                            label: 'Organiser',
-                            color: HuntColors.amber,
-                            height: 38,
-                            onTap: () => _open(AdminScreen(api: widget.api)),
+                      Row(
+                        children: [
+                          const HuntBackButton(),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: narrow
+                                ? Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Struck404(style: HuntFonts.display(fontSize: 21, letterSpacing: 1)),
+                                  )
+                                : BrandTitle(style: HuntFonts.display(fontSize: 18, letterSpacing: 1)),
                           ),
-                      ],
-                      const SizedBox(width: 6),
-                      GhostButton(icon: Icons.logout_rounded, label: 'Log out', color: HuntColors.seal, height: 38, onTap: _logout),
+                          IconButton(
+                            tooltip: 'Refresh',
+                            icon: const Icon(Icons.refresh_rounded, color: HuntColors.parchment, size: 20),
+                            onPressed: _load,
+                          ),
+                          if (!HuntApi.isAdmin) ...[
+                            const SizedBox(width: 4),
+                            if (narrow)
+                              IconButton(
+                                tooltip: 'Rules',
+                                icon: const Icon(Icons.gavel_rounded, color: HuntColors.parchment, size: 22),
+                                onPressed: () => _open(RulesScreen(api: widget.api, readOnly: true)),
+                              )
+                            else
+                              GhostButton(
+                                icon: Icons.gavel_rounded,
+                                label: 'Rules',
+                                color: HuntColors.parchment,
+                                height: 38,
+                                onTap: () => _open(RulesScreen(api: widget.api, readOnly: true)),
+                              ),
+                          ],
+                          if (HuntApi.isAdmin) ...[
+                            const SizedBox(width: 4),
+                            if (narrow)
+                              IconButton(
+                                tooltip: 'Instructions',
+                                icon: const Icon(Icons.menu_book_rounded, color: HuntColors.amber, size: 22),
+                                onPressed: () => InstructionsScreen.open(context),
+                              )
+                            else
+                              GhostButton(
+                                icon: Icons.menu_book_rounded,
+                                label: 'Instructions',
+                                color: HuntColors.amber,
+                                height: 38,
+                                onTap: () => InstructionsScreen.open(context),
+                              ),
+                            const SizedBox(width: 6),
+                            if (narrow)
+                              IconButton(
+                                tooltip: 'Organiser',
+                                icon: const Icon(Icons.admin_panel_settings_rounded, color: HuntColors.amber, size: 22),
+                                onPressed: () => _open(AdminScreen(api: widget.api)),
+                              )
+                            else
+                              GhostButton(
+                                icon: Icons.admin_panel_settings_rounded,
+                                label: 'Organiser',
+                                color: HuntColors.amber,
+                                height: 38,
+                                onTap: () => _open(AdminScreen(api: widget.api)),
+                              ),
+                            if (wide) ...[
+                              const SizedBox(width: 6),
+                              SizedBox(width: 330, child: PauseControls(api: widget.api, compact: true)),
+                            ],
+                          ],
+                          const SizedBox(width: 6),
+                          if (HuntApi.isAdmin && narrow)
+                            IconButton(
+                              tooltip: 'Log out',
+                              icon: const Icon(Icons.logout_rounded, color: HuntColors.seal, size: 22),
+                              onPressed: _logout,
+                            )
+                          else
+                            GhostButton(icon: Icons.logout_rounded, label: 'Log out', color: HuntColors.seal, height: 38, onTap: _logout),
+                        ],
+                      ),
+                      // No room beside the Organiser button: a row of their own.
+                      if (HuntApi.isAdmin && !wide)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, left: 2),
+                          child: PauseControls(api: widget.api, compact: true),
+                        ),
                     ],
                   ),
                 ),
@@ -203,9 +253,19 @@ class _TeamHomeScreenState extends State<TeamHomeScreen> {
                                         style: HuntFonts.body(color: HuntColors.danger, fontSize: 16, fontWeight: FontWeight.w600))
                                   else ...[
                                     FadeSlideIn(child: _MyTeamCard(team: mine.first, dash: dash)),
+                                    if (HuntApi.isAdmin) ...[
+                                      const SizedBox(height: 16),
+                                      GhostButton(
+                                        icon: Icons.key_rounded,
+                                        label: narrow ? 'Answer book' : 'Answer book: all teams, Round 1 to 10',
+                                        color: HuntColors.seal,
+                                        height: 50,
+                                        onTap: () => _open(AnswerBookScreen(api: widget.api)),
+                                      ),
+                                    ],
                                     if (dash.result.decided || mine.first.finished) ...[
                                       const SizedBox(height: 16),
-                                      _EndNote(dash: dash),
+                                      _EndNote(team: mine.first),
                                     ],
                                     const SizedBox(height: 26),
                                     FadeSlideIn(
@@ -259,6 +319,7 @@ class _TeamHomeScreenState extends State<TeamHomeScreen> {
               ),
             ],
           ),
+          const Positioned.fill(child: SantaFlight()),
         ],
       ),
     );
@@ -322,14 +383,14 @@ final _rounds = <_RoundSpec>[
     7,
     'Black market',
     Icons.storefront_rounded,
-    'Open now. Earn coins, then sabotage your rivals.',
+    'Open now. Earn silver, then sabotage your rivals.',
     (api) => MarketScreen(api: api),
   ),
   _RoundSpec(
     8,
     'Ghost signal',
     Icons.sensors_rounded,
-    'Open now. Decode the riddle, find the sticker, scan it.',
+    'Open now. Decode the riddle, find the sticker, type its code.',
     (api) => GhostScreen(api: api),
   ),
   _RoundSpec(
@@ -439,12 +500,12 @@ class _RoundEntryState extends State<_RoundEntry> {
     final Color accent;
     if (done) {
       label = 'Result';
-      line = 'Finished with ${progress.score} points'
+      line = 'Finished with ${progress.score} gold coins'
           '${progress.seconds == null ? '' : ' in ${clockLabel(progress.seconds!)}'}.';
       accent = HuntColors.forest;
     } else if (started) {
       label = 'Continue';
-      line = 'Under way, ${progress.score} points so far.';
+      line = 'Under way, ${progress.score} gold coins so far.';
       accent = HuntColors.seal;
     } else if (live) {
       label = 'Start';
@@ -501,9 +562,12 @@ class _RoundEntryState extends State<_RoundEntry> {
     );
 
     final score = done || started
-        ? Text('${progress.score}',
-            textAlign: TextAlign.right,
-            style: HuntFonts.body(fontSize: 21, fontWeight: FontWeight.w700, color: HuntColors.gold, height: 1.2))
+        ? Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.end, children: [
+            const GoldCoin(size: 23),
+            const SizedBox(width: 6),
+            Text('${progress.score}',
+                style: HuntFonts.body(fontSize: 21, fontWeight: FontWeight.w700, color: HuntColors.gold, height: 1.2)),
+          ])
         : const SizedBox.shrink();
 
     final play = done
@@ -596,42 +660,21 @@ class _Unrolling extends StatelessWidget {
       ]);
 }
 
-/// Under the team card once this team is done: who won, or who is still out.
+/// Under the team card once this team is done or the hunt is over. It never says
+/// who is winning or who won: that is for the TV.
 class _EndNote extends StatelessWidget {
-  const _EndNote({required this.dash});
-  final Dashboard dash;
+  const _EndNote({required this.team});
+  final TeamStanding team;
 
   @override
   Widget build(BuildContext context) {
-    final r = dash.result;
-    final first = [
-      for (final (code, place) in r.places)
-        if (place == 1) ...dash.teams.where((t) => t.code == code).map((t) => t.teamName),
-    ];
-    final String line;
-    if (r.decided) {
-      line = '${first.join(' and ')} ${first.length > 1 ? 'share' : 'won'} the treasure.';
-    } else {
-      line = 'All your trials are done. The winner is revealed when '
-          '${r.waiting == 1 ? 'the last crew is' : 'the other ${r.waiting} crews are'} in.';
-    }
+    final line = team.finished
+        ? '${finishLine(team)} with ${team.totalScore} gold coins.'
+        : 'The hunt is over. Your crew has ${team.totalScore} gold coins.';
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 14, 14, 14),
       decoration: HuntStyle.card(accent: HuntColors.seal),
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 10,
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(line, style: HuntFonts.body(fontSize: 19, fontWeight: FontWeight.w600, color: HuntColors.parchment)),
-          if (r.decided)
-            const SizedBox(
-              width: 220,
-              child: GoldButton(label: 'Watch the reveal', height: 42, icon: Icons.emoji_events_rounded, onTap: WinnerLayer.replay),
-            ),
-        ],
-      ),
+      child: Text(line, style: HuntFonts.body(fontSize: 19, fontWeight: FontWeight.w600, color: HuntColors.parchment)),
     );
   }
 }
@@ -656,8 +699,17 @@ class _MyTeamCard extends StatelessWidget {
     }
 
     final cells = [
-      stat('Rank', team.isTest ? 'Test' : '#${team.rank}', HuntColors.parchment),
-      stat('Points', '${team.totalScore}', HuntColors.gold),
+      // Once the team is done its live rank would give the winner away.
+      if (team.finished) ...[
+        if (team.finishPlace case final p?) stat('Finished', ordinal(p), HuntColors.parchment),
+      ] else if (!dash.result.decided)
+        stat('Rank', team.isTest ? 'Test' : '#${team.rank}', HuntColors.parchment),
+      stat('Gold coins', '', HuntColors.gold,
+          value: Row(mainAxisSize: MainAxisSize.min, children: [
+            GoldCoin(size: narrow ? 26 : 33),
+            const SizedBox(width: 8),
+            Text('${team.totalScore}', style: big(HuntColors.gold)),
+          ])),
       stat('Trials finished', '${team.completed}/$total', HuntColors.forest),
       stat(team.clock.started && !team.clock.running ? 'Final game time' : 'Game time', '', HuntColors.seal,
           value: GameClockText(team.clock, style: big(HuntColors.seal))),
@@ -718,7 +770,7 @@ class _TrailStop extends StatelessWidget {
       _ => (HuntColors.muted, 'not started'),
     };
     return Tooltip(
-      message: 'Trial ${roman(round)}: $status${progress.score > 0 ? ', ${progress.score} points' : ''}',
+      message: 'Trial ${roman(round)}: $status${progress.score > 0 ? ', ${progress.score} gold coins' : ''}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
-import 'team_home_screen.dart';
+import 'rules_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -32,7 +32,7 @@ class LoginScreen extends StatelessWidget {
                 api: api,
                 onLoggedIn: () => Navigator.of(
                   context,
-                ).pushReplacement(MaterialPageRoute<void>(builder: (_) => TeamHomeScreen(api: api))),
+                ).pushReplacement(MaterialPageRoute<void>(builder: (_) => RulesScreen.entry(api))),
               ),
             ),
           ),
@@ -76,6 +76,7 @@ class _LoginPanelState extends State<LoginPanel> {
       await widget.api.login(_user.text.trim(), _pass.text);
       if (!mounted) return;
       _pass.clear();
+      RulesScreen.forget();
       widget.onLoggedIn();
     } catch (e) {
       if (!mounted) return;
@@ -104,26 +105,6 @@ class _LoginPanelState extends State<LoginPanel> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (HuntApi.pendingScan != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 18),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: HuntColors.teal.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(3),
-                      border: Border.all(color: HuntColors.teal.withValues(alpha: 0.6)),
-                    ),
-                    child: Row(children: [
-                      const Icon(Icons.sensors_rounded, color: HuntColors.teal),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Sticker ${HuntApi.pendingScan} scanned. Log in once on this phone and the scan is sent.',
-                          style: const TextStyle(color: HuntColors.parchment, height: 1.35, fontSize: 13.5),
-                        ),
-                      ),
-                    ]),
-                  ),
                 ShimmerText('Team login', style: HuntFonts.display(fontSize: 30, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 8),
                 Text(

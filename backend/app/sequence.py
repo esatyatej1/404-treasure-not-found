@@ -13,6 +13,8 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 
+from . import gameclock
+
 # Tables that note when a team started each round.
 START_TABLES = {
     1: "whisper_teams", 2: "spot_teams", 3: "vault_teams", 4: "maze_teams", 5: "rapid_teams",
@@ -103,7 +105,7 @@ def hunt(conn: sqlite3.Connection) -> dict:
         "started": started is not None,
         "ended": ended is not None,
         "running": started is not None and ended is None,
-        "seconds": _secs(started, ended or datetime.now(timezone.utc)) if started else 0,
+        "seconds": _secs(started, ended or gameclock.now()) if started else 0,
     }
 
 
@@ -131,7 +133,7 @@ def team_clock(conn: sqlite3.Connection, code: str, acc: dict[int, str]) -> dict
     else:
         stop = None
     return {"started": True, "running": stop is None,
-            "seconds": _secs(begin, stop or datetime.now(timezone.utc)), "rounds": per_round}
+            "seconds": _secs(begin, stop or gameclock.now()), "rounds": per_round}
 
 
 # ------------------------------------------------------------------ winner
@@ -140,24 +142,53 @@ def finished(acc: dict[int, str]) -> bool:
     return bool(acc) and acc[max(acc)] == "done" and all(a in PASSED for a in acc.values())
 
 
+def standing(t: dict) -> tuple:
+    """Sort key for a dashboard team, best first; equal keys share a place.
+
+    Teams that finished the hunt come before teams that did not. Then most gold.
+    Level finishers: least game time. Level unfinished teams: most rounds
+    completed (their clocks are still running, so time says nothing yet)."""
+    if t["finished"]:
+        return (0, -t["total_score"], t["clock"]["seconds"] if t["clock"]["started"] else float("inf"))
+    return (1, -t["total_score"], -t["completed"])
+
+
+def crew_that_counts(conn: sqlite3.Connection, teams: list[dict]) -> list[dict]:
+    """The real teams, in the order given. While no real team is registered, the
+    test teams that are playing count, for rehearsals."""
+    users = {r["code"]: (r["username"] or "").lower() for r in conn.execute("SELECT code, username FROM teams")}
+    # Asked of the registered teams, not of [teams]: with every real team terminated, a test team must not win.
+    if any(u != "admin" and u not in TESTERS for u in users.values()):
+        return [t for t in teams if users.get(t["code"]) not in ("admin", *TESTERS)]
+    return [t for t in teams if users.get(t["code"]) in TESTERS and t["clock"]["started"]]
+
+
+def finish_places(conn: sqlite3.Connection, teams: list[dict]) -> dict[str, int]:
+    """Who crossed the line 1st, 2nd ... by the clock, for teams that finished the hunt.
+
+    This is not who is winning (see [standing]): it is told to the team itself, and
+    no later finisher can change it. A test team never pushes a real one down."""
+    at = {t["code"]: max(_time(r["finished_at"]) for r in t["rounds"] if r["finished_at"])
+          for t in teams if t["finished"] and any(r["finished_at"] for r in t["rounds"])}
+    crew = [at[t["code"]] for t in crew_that_counts(conn, teams) if t["code"] in at]
+    return {code: 1 + sum(other < mine for other in crew) for code, mine in at.items()}
+
+
 def result(conn: sqlite3.Connection, teams: list[dict]) -> dict:
-    """Who won. Most points wins; level teams share the place.
+    """Who won: the best [standing]. Level teams share the place.
 
     It is only decided once nobody can overtake any more: every registered team
-    has finished the last round, or the organisers ended the hunt. While no real
-    team is registered, the test teams that are playing count, for rehearsals.
+    has finished the last round, or the hunt ended: by the organisers, or by the
+    final call (finalcall.py) when nobody followed the first finisher in time.
     [teams] are the dashboard's teams, already ranked."""
-    users = {r["code"]: (r["username"] or "").lower() for r in conn.execute("SELECT code, username FROM teams")}
-    crew = [t for t in teams if users.get(t["code"]) not in ("admin", *TESTERS)]
-    if not crew:
-        crew = [t for t in teams if users.get(t["code"]) in TESTERS and t["clock"]["started"]]
+    crew = crew_that_counts(conn, teams)
     ended = _meta(conn, "ended_at") is not None
-    decided = bool(crew) and (ended or all(t["finished"] for t in crew)) and crew[0]["total_score"] > 0
+    decided = bool(crew) and (ended or all(t["finished"] for t in crew)) and any(t["total_score"] > 0 for t in crew)
     if not decided:
         return {"decided": False, "waiting": sum(not t["finished"] for t in crew), "id": "", "places": []}
     places, prev = [], None
     for i, t in enumerate(crew, start=1):
-        key = (t["total_score"], t["completed"])
+        key = standing(t)
         places.append({"code": t["code"], "place": i if key != prev else places[-1]["place"]})
         prev = key
     marks = ",".join("?" * len(crew))
@@ -170,7 +201,7 @@ def result(conn: sqlite3.Connection, teams: list[dict]) -> dict:
 # --------------------------------------------------------------- organiser
 def mark_started(conn: sqlite3.Connection) -> None:
     conn.execute("INSERT OR IGNORE INTO hunt_meta (key, value) VALUES ('started_at', ?)",
-                 (datetime.now(timezone.utc).isoformat(),))
+                 (gameclock.now().isoformat(),))
     conn.execute("DELETE FROM hunt_meta WHERE key = 'ended_at'")
 
 
@@ -183,7 +214,7 @@ def start(conn: sqlite3.Connection) -> None:
 def end(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE rounds SET status = 'closed'")
     conn.execute("INSERT OR IGNORE INTO hunt_meta (key, value) VALUES ('ended_at', ?)",
-                 (datetime.now(timezone.utc).isoformat(),))
+                 (gameclock.now().isoformat(),))
 
 
 def set_skip(conn: sqlite3.Connection, code: str, number: int, skip: bool) -> None:
@@ -199,4 +230,4 @@ def clear(conn: sqlite3.Connection, number: int | None = None) -> None:
         conn.execute("DELETE FROM round_skips WHERE round_no = ?", (number,))
         return
     conn.execute("DELETE FROM round_skips")
-    conn.execute("DELETE FROM hunt_meta WHERE key IN ('started_at', 'ended_at')")
+    conn.execute("DELETE FROM hunt_meta WHERE key IN ('started_at', 'ended_at', 'awards', 'final_call')")

@@ -22,14 +22,14 @@ import secrets
 import sqlite3
 from collections import deque
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import sequence
+from . import gameclock, sequence
 
 ROUND_NO = 4
 
@@ -212,7 +212,7 @@ SETS = {s: {k: _gen_level(s, k) for k in LEVELS} for s in range(1, N_SETS + 1)}
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return gameclock.now()
 
 
 class MoveReq(BaseModel):
@@ -545,7 +545,7 @@ th{color:#8a93a8;font-weight:600;font-size:12px;letter-spacing:1px;text-transfor
 <button onclick="setRound('live')">Open round 4</button><button onclick="setRound('closed')">Close round 4</button>
 <span id=free style="color:#8a93a8"></span></div>
 <div id=err class=err></div>
-<table><thead><tr><th>Team</th><th>Code</th><th>Set</th><th>Progress</th><th>Score</th><th>Moves</th><th>Hints</th><th></th></tr></thead><tbody id=rows></tbody></table>
+<table><thead><tr><th>Team</th><th>Code</th><th>Set</th><th>Progress</th><th>Gold</th><th>Moves</th><th>Hints</th><th></th></tr></thead><tbody id=rows></tbody></table>
 <script>
 const $=id=>document.getElementById(id);
 let key=localStorage.getItem('wc_key')||'';$('key').value=key;

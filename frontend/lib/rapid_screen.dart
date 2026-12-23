@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'pause.dart';
+import 'round_guide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -33,7 +35,7 @@ class _RapidScreenState extends State<RapidScreen> {
 
   // the question on screen
   RapidQuestion? _q;
-  DateTime _qStart = DateTime.now(); // when its window opened, on this device
+  DateTime _qStart = HuntPause.now(); // when its window opened, on this device
   bool _answered = false;
   String? _chosen;
   RapidVerdict? _verdict;
@@ -103,6 +105,7 @@ class _RapidScreenState extends State<RapidScreen> {
     setState(() => _countdown = 3);
     Timer.periodic(const Duration(milliseconds: 800), (t) {
       if (!mounted) return t.cancel();
+      if (HuntPause.paused) return; // counts on when the organisers resume
       if (_countdown <= 1) {
         t.cancel();
         setState(() => _countdown = 0);
@@ -138,7 +141,7 @@ class _RapidScreenState extends State<RapidScreen> {
   void _show(RapidQuestion q) {
     setState(() {
       _q = q;
-      _qStart = DateTime.now().subtract(Duration(milliseconds: q.windowMs - q.remainingMs));
+      _qStart = HuntPause.now().subtract(Duration(milliseconds: q.windowMs - q.remainingMs));
       _answered = false;
       _chosen = null;
       _verdict = null;
@@ -146,7 +149,7 @@ class _RapidScreenState extends State<RapidScreen> {
     _focus.requestFocus();
   }
 
-  int get _elapsedMs => DateTime.now().difference(_qStart).inMilliseconds;
+  int get _elapsedMs => HuntPause.now().difference(_qStart).inMilliseconds;
 
   void _onTick() {
     if (!mounted) return;
@@ -173,6 +176,11 @@ class _RapidScreenState extends State<RapidScreen> {
         _verdict = v;
         _s = v.state;
       });
+    } on GamePausedException {
+      // Not out of time after all: the same question goes on after the pause.
+      await HuntPause.whenRunning();
+      if (mounted) setState(() => _answered = false);
+      return;
     } on ApiException catch (e) {
       setState(() => _error = e.message);
       await _load();
@@ -263,7 +271,7 @@ class _RapidScreenState extends State<RapidScreen> {
             _pill(Icons.format_list_numbered_rounded,
                 '${((_q?.idx ?? s.current) + 1).clamp(1, s.total)} / ${s.total}', HuntColors.parchment),
           if (s != null && s.started) const SizedBox(width: 8),
-          if (s != null && s.started) _pill(Icons.stars_rounded, '${s.score} pts', HuntColors.gold),
+          if (s != null && s.started) HuntPill.gold(s.score),
         ],
       );
 
@@ -335,14 +343,6 @@ class _RapidScreenState extends State<RapidScreen> {
   Widget _intro(RapidState s) {
     final live = s.roundStatus == 'live';
     final closed = s.roundStatus == 'closed';
-    Widget rule(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 20, color: HuntColors.seal),
-            const SizedBox(width: 12),
-            Expanded(child: Text(t, style: const TextStyle(color: HuntColors.parchment, fontSize: 16, height: 1.35))),
-          ]),
-        );
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(24),
@@ -354,19 +354,7 @@ class _RapidScreenState extends State<RapidScreen> {
         const Text('No time to ask anyone else. Not even a machine.',
             style: TextStyle(color: HuntColors.muted, fontSize: 15)),
         const SizedBox(height: 20),
-        rule(Icons.bolt_rounded,
-            '${s.total} quick puzzles back to back. Each one gives you ${s.answerMs ~/ 1000} seconds to answer.'),
-        rule(Icons.extension_outlined,
-            'Ciphers (Caesar, Atbash), colour traps, colour flashes to remember, shapes to count, an odd one to spot, quick maths and number sequences.'),
-        rule(Icons.palette_outlined,
-            'Colour trap: a colour word printed in a different ink. Read the question. It asks for the ink, but later it sometimes asks what the word says.'),
-        rule(Icons.visibility_outlined,
-            'Memory questions flash colours first. Watch closely: the answers appear only when the flashing stops.'),
-        rule(Icons.timer_outlined,
-            'The server keeps the clock. Leaving, reloading or pausing does not stop it. Too slow counts as wrong.'),
-        rule(Icons.stars_rounded,
-            '10 points for each right answer, plus up to 10 more for speed. Up to ${s.maxScore} points in all.'),
-        rule(Icons.keyboard_rounded, 'On a laptop, keys 1 to 4 pick the answers from left to right.'),
+        const RoundRules(5),
         const SizedBox(height: 14),
         if (!live)
           Container(
@@ -710,7 +698,7 @@ class _RapidScreenState extends State<RapidScreen> {
         Text('Round 5 complete',
             style: HuntFonts.display(fontSize: 26, fontWeight: FontWeight.w800, color: HuntColors.parchment)),
         const SizedBox(height: 6),
-        Text('${s.score} of ${s.maxScore} points  ·  ${s.correct} of ${s.total} right',
+        Text('${s.score} of ${s.maxScore} gold coins  ·  ${s.correct} of ${s.total} right',
             style: const TextStyle(color: HuntColors.parchment, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 18),
         Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
@@ -729,7 +717,7 @@ class _RapidScreenState extends State<RapidScreen> {
             ),
         ]),
         const SizedBox(height: 14),
-        const Text('Your score is on the leaderboard.',
+        const Text('Your gold is on the leaderboard.',
             textAlign: TextAlign.center, style: TextStyle(color: HuntColors.parchment, height: 1.4)),
       ]),
     );

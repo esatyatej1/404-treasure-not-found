@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'audio_player.dart';
+import 'pause.dart';
+import 'round_guide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -20,7 +22,7 @@ class WhisperScreen extends StatefulWidget {
 
 class _WhisperScreenState extends State<WhisperScreen> with SingleTickerProviderStateMixin {
   WhisperState? _s;
-  DateTime _fetchedAt = DateTime.now();
+  DateTime _fetchedAt = HuntPause.now();
   String? _loadError;
   String? _message;
   bool _messageGood = false;
@@ -75,7 +77,7 @@ class _WhisperScreenState extends State<WhisperScreen> with SingleTickerProvider
     if (!mounted) return;
     setState(() {
       _s = s;
-      _fetchedAt = DateTime.now();
+      _fetchedAt = HuntPause.now();
     });
     final cur = s.current;
     if (cur != null && cur != _loadedClue) {
@@ -127,7 +129,7 @@ class _WhisperScreenState extends State<WhisperScreen> with SingleTickerProvider
     }
     await _run(() async {
       final r = await widget.api.whisperAnswer(text.isEmpty ? 'skip' : text);
-      _message = r.correct ? '${r.message}  +${r.points} pts' : r.message;
+      _message = r.correct ? '${r.message}  +${r.points} gold' : r.message;
       _messageGood = r.correct;
       _apply(r.state);
     });
@@ -138,13 +140,13 @@ class _WhisperScreenState extends State<WhisperScreen> with SingleTickerProvider
     final s = _s;
     if (s == null) return 0;
     if (s.finished || !s.started) return s.elapsedSeconds;
-    return s.elapsedSeconds + DateTime.now().difference(_fetchedAt).inSeconds;
+    return s.elapsedSeconds + HuntPause.now().difference(_fetchedAt).inSeconds;
   }
 
   int get _lockLeft {
     final s = _s;
     if (s == null) return 0;
-    return math.max(0, s.lockSeconds - DateTime.now().difference(_fetchedAt).inSeconds);
+    return math.max(0, s.lockSeconds - HuntPause.now().difference(_fetchedAt).inSeconds);
   }
 
   static String _mmss(num secs) {
@@ -199,7 +201,7 @@ class _WhisperScreenState extends State<WhisperScreen> with SingleTickerProvider
             _pill(Icons.timer_outlined, _mmss(_elapsed), HuntColors.parchment),
           if (s != null && s.started) const SizedBox(width: 8),
           if (s != null && s.started)
-            _pill(Icons.stars_rounded, '${s.score} pts', HuntColors.gold),
+            HuntPill.gold(s.score),
         ],
       );
 
@@ -264,16 +266,6 @@ class _WhisperScreenState extends State<WhisperScreen> with SingleTickerProvider
   Widget _intro(WhisperState s) {
     final live = s.roundStatus == 'live';
     final closed = s.roundStatus == 'closed';
-    Widget rule(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 20, color: HuntColors.seal),
-            const SizedBox(width: 12),
-            Expanded(
-                child: Text(t,
-                    style: const TextStyle(color: HuntColors.parchment, fontSize: 16, height: 1.35))),
-          ]),
-        );
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(24),
@@ -288,14 +280,7 @@ class _WhisperScreenState extends State<WhisperScreen> with SingleTickerProvider
           const Text('Five secret Morse transmissions. Listen, decode, and type the word each one spells.',
               style: TextStyle(color: HuntColors.muted, fontSize: 15)),
           const SizedBox(height: 20),
-          rule(Icons.headphones_rounded, 'Put your headphones on. Every transmission is Morse code spelling one word.'),
-          rule(Icons.lock_open_rounded, 'Solve one to unlock the next. Replay as often as you like, and slow it down with the speed buttons.'),
-          rule(Icons.group_off_rounded, 'Your team has its own set. No other team hears your clues.'),
-          rule(Icons.stars_rounded,
-              '100 points per clue. Hints cost 10 then 20 points. Each wrong answer costs 2.'),
-          rule(Icons.bolt_rounded,
-              'Finish within 10 minutes for +100 bonus points. The bonus fades to 0 at 30 minutes.'),
-          rule(Icons.timer_off_outlined, '5 wrong answers in a row lock answering for 20 seconds.'),
+          const RoundRules(1),
           const SizedBox(height: 14),
           if (!live)
             Container(
@@ -599,7 +584,7 @@ class _WhisperScreenState extends State<WhisperScreen> with SingleTickerProvider
                   foregroundColor: HuntColors.gold,
                   side: const BorderSide(color: HuntColors.gold),
                 ),
-                child: Text('Get hint (−${s.nextHintCost} pts)'),
+                child: Text('Get hint (−${s.nextHintCost} gold)'),
               )
             else
               const Text('No hints left',
@@ -662,12 +647,12 @@ class _WhisperScreenState extends State<WhisperScreen> with SingleTickerProvider
         children: [
           const Eyebrow('Round 1 complete', color: HuntColors.forest),
           const SizedBox(height: 8),
-          Text('${s.score} points',
+          Text('${s.score} gold coins',
               style: HuntFonts.display(
                   fontSize: 40, fontWeight: FontWeight.w800, color: HuntColors.gold)),
           const SizedBox(height: 4),
           Text(
-              'Chain solved in ${_mmss(s.elapsedSeconds)}  ·  Clues $base pts  ·  Speed bonus ${s.bonus} pts',
+              'Chain solved in ${_mmss(s.elapsedSeconds)}  ·  Clues $base gold  ·  Speed bonus ${s.bonus} gold',
               style: const TextStyle(color: HuntColors.parchment, fontSize: 14.5)),
           const SizedBox(height: 20),
           for (final c in s.clues)
@@ -685,7 +670,7 @@ class _WhisperScreenState extends State<WhisperScreen> with SingleTickerProvider
               ]),
             ),
           const SizedBox(height: 20),
-          const Text('Your score is on the leaderboard. Go back to the map to reveal the next trial.',
+          const Text('Your gold is on the leaderboard. Go back to the map to reveal the next trial.',
               style: TextStyle(color: HuntColors.muted, fontSize: 14)),
           const SizedBox(height: 18),
           GoldButton(

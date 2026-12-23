@@ -8,26 +8,26 @@
     "Left out of the 28 places: 2 Bay Server, Reception Server (risky to stick on), 4th Cabin Chair (chairs move)."
   ],
   "beacons": [
-    {"name": "3rd Cabin Table", "riddle": "Count closed doors to the third. Inside, four legs carry the weight of every decision.", "spot": "Under the front edge of the table, right corner."},
-    {"name": "5th Cabin Door", "riddle": "I am the wooden lip of the room after four. I only speak after a knock.", "spot": "Door frame, handle side, eye level."},
-    {"name": "Santhosh Table Glass Backside", "riddle": "Behind the clear shield, on the desk of the one whose name means contentment.", "spot": "Back side of the glass on the desk, lower corner."},
-    {"name": "SOC 1st Bay Seating board on wall", "riddle": "First bay of the watchers who never sleep. The wall there knows where everyone sits.", "spot": "Bottom edge of the seating board on the wall."},
-    {"name": "SOC 1st Bay Table", "riddle": "In the sleepless watchers' first bay, find where elbows rest between alarms.", "spot": "Under the table edge, facing the aisle."},
-    {"name": "SOC 2nd Bay Plant pot", "riddle": "The watchers' second bay keeps one green guard that has never read a single alert.", "spot": "Back of the plant pot, facing the wall."},
-    {"name": "Sales Cabin Table", "riddle": "In the room where promises are sold, every deal is signed on my back.", "spot": "Under the table edge, side nearest the door."},
-    {"name": "Sales Cabin Door", "riddle": "I guard the persuaders. Every pitch they make walks out through me.", "spot": "Door frame, hinge side, waist height."},
-    {"name": "1 Bay Dustbin", "riddle": "Where the bays begin, I swallow every draft that nobody wanted.", "spot": "Outside of the dustbin, side facing the wall."},
-    {"name": "3 Bay Pillar", "riddle": "In the bay of three, I hold the sky up and nobody ever gives me a chair.", "spot": "Side of the pillar facing away from the desks, waist height."},
-    {"name": "4 Bay Table edge", "riddle": "In the bay of four, walk the border where the desk stops and the fall begins.", "spot": "Front edge of the table, underneath."},
-    {"name": "5 Bay Phone Cradle", "riddle": "Count a hand of bays. There a cradle rocks no baby, only a sleeping voice.", "spot": "Back of the phone cradle."},
-    {"name": "6 Bay Medical Box", "riddle": "One bay past a hand, a box of small mercies waits for the first cut finger.", "spot": "Wall right beside the medical box."},
-    {"name": "7 Bay Monitor", "riddle": "In the lucky bay, a glass face glows all day and still never sees you.", "spot": "Back of the monitor, lower right."},
-    {"name": "Cafeteria Oven", "riddle": "Where hunger gathers, a humming box spins your lunch in circles until it sings.", "spot": "Side of the oven, top corner."},
-    {"name": "Cafeteria Vending machine", "riddle": "Feed me a coin, press my eye, and I drop a cold surprise at your feet.", "spot": "Side panel of the machine, eye level."},
-    {"name": "Cafeteria AC switch", "riddle": "Where people eat, one small button on the wall commands the winter.", "spot": "Wall just below the AC switch."},
-    {"name": "Pot 1", "riddle": "The elder of two clay twins, holding soil and patience. Do not trust the younger.", "spot": "Back of the pot, near the rim."},
-    {"name": "Mini Conference room Table", "riddle": "In the smallest room of long talks, a flat sea where minutes are written.", "spot": "Under the table edge, far end."},
-    {"name": "Mini Conference Room Box", "riddle": "Smallest room of long talks. Not where they write: the box that keeps quiet beside them.", "spot": "Side of the box, facing the wall."}
+    {"name": "3rd Cabin Table", "riddle": "As many cabins as a triangle has corners. Enter the last and find what has legs but never walks.", "spot": "Under the front edge of the table, right corner."},
+    {"name": "5th Cabin Door", "riddle": "Count cabins on one full hand. I have a handle but no cup, and I swing without music.", "spot": "Door frame, handle side, eye level."},
+    {"name": "Santhosh Table Glass Backside", "riddle": "The owner of this desk has a name that means joy. Something here is seen only when it is dirty. Go behind it.", "spot": "Back side of the glass on the desk, lower corner."},
+    {"name": "SOC 1st Bay Seating board on wall", "riddle": "Where eyes are paid to stay open, in the bay with none before it, a flat map of people hangs.", "spot": "Bottom edge of the seating board on the wall."},
+    {"name": "SOC 1st Bay Table", "riddle": "Where eyes are paid to stay open, in the bay with none before it, I have four legs and carry every elbow.", "spot": "Under the table edge, facing the aisle."},
+    {"name": "SOC 2nd Bay Plant pot", "riddle": "Where eyes are paid to stay open, a pair of bays deep, one guard drinks water and eats only light.", "spot": "Back of the plant pot, facing the wall."},
+    {"name": "Sales Cabin Table", "riddle": "They could sell sand to a desert. In their cabin I stand on four legs under every signed paper.", "spot": "Under the table edge, side nearest the door."},
+    {"name": "Sales Cabin Door", "riddle": "They could sell sand to a desert. To reach them you must push me first, and I never buy.", "spot": "Door frame, hinge side, waist height."},
+    {"name": "1 Bay Dustbin", "riddle": "The bay before every other bay. I am fed all day, but only with what nobody loves.", "spot": "Outside of the dustbin, side facing the wall."},
+    {"name": "3 Bay Pillar", "riddle": "Half of six, among the bays. I stood here before the desks and I hold up what you never look at.", "spot": "Side of the pillar facing away from the desks, waist height."},
+    {"name": "4 Bay Table edge", "riddle": "Two times two, among the bays. Not the top and not the leg, but the line where a rolling pen is lost.", "spot": "Front edge of the table, underneath."},
+    {"name": "5 Bay Phone Cradle", "riddle": "Half of ten, among the bays. A bed for one who wakes up screaming and is lifted to the ear.", "spot": "Back of the phone cradle."},
+    {"name": "6 Bay Medical Box", "riddle": "Three pairs, among the bays. You hope never to open me, yet you bless me when you bleed.", "spot": "Wall right beside the medical box."},
+    {"name": "7 Bay Monitor", "riddle": "As many as the colours of a rainbow, among the bays. I show everything and see nothing. Go behind me.", "spot": "Back of the monitor, lower right."},
+    {"name": "Cafeteria Oven", "riddle": "Where the office forgets work, I make your plate dance in the light and I sing when it stops.", "spot": "Side of the oven, top corner."},
+    {"name": "Cafeteria Vending machine", "riddle": "Where the office forgets work, I stand full all day, take your money and throw what you bought at your knees.", "spot": "Side panel of the machine, eye level."},
+    {"name": "Cafeteria AC switch", "riddle": "Where the office forgets work, I am smaller than your palm, yet I choose between summer and winter.", "spot": "Wall just below the AC switch."},
+    {"name": "Pot 1", "riddle": "Two brothers of clay with hair of leaves. The first born tells the truth, the second one lies.", "spot": "Back of the pot, near the rim."},
+    {"name": "Mini Conference room Table", "riddle": "The small room where many talk and few decide. I am flat, and every cup leaves its ring on me.", "spot": "Under the table edge, far end."},
+    {"name": "Mini Conference Room Box", "riddle": "The small room where many talk and few decide. I have six faces and no eyes, and I sit out every meeting.", "spot": "Side of the box, facing the wall."}
   ],
   "decoys": [
     {"name": "Pot 2"},
@@ -35,5 +35,5 @@
     {"name": "Santhosh Cabin Chair"},
     {"name": "Sales cabin Rack"}
   ],
-  "ghost_room": {"name": "Reception Table", "riddle": "Where every stranger first stands and gives a name, the ghost waits behind the counter.", "spot": "Front panel of the reception table, lower right."}
+  "ghost_room": {"name": "Reception Table", "riddle": "I am the first to meet every stranger, though I never say hello. They lean on me and give their names.", "spot": "Front panel of the reception table, lower right."}
 }

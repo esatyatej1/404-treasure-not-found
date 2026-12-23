@@ -31,7 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import sequence
+from . import gameclock, sequence, termination
 
 ROUND_NO = 9
 N_STAGES = 5
@@ -153,8 +153,9 @@ def _stage1(rng: random.Random, word: str) -> dict:
                    "The result is a 5-letter word. Only the Input pad can send it."]},
         {"kind": "input_word", "text": "You hold the only keyboard. Collect the word from your team, then send it.", "length": 5},
     ]
-    detail = (f"Path: {desc}; skip {skip} (path cell {skip_pos + 1}); "
-              f"{'reversed' if reverse else 'not reversed'}; shift {shift} ({skip} in row {r2 + 1}); coded {coded}")
+    detail = (f"1. Follow {desc}. Skip cell {skip_pos + 1}, it is {skip}.\n"
+              f"2. {'Read it backwards' if reverse else 'Read it forwards'}. The Legend turns it into {coded}.\n"
+              f"3. Row {r2 + 1} has {shift} {skip} cells, so turn every letter back {shift}: {word}.")
     return {"answer": word, "cards": cards, "hint": f"The word starts with {word[0]}.", "detail": detail}
 
 
@@ -203,8 +204,13 @@ def _stage2(rng: random.Random) -> dict:
          "n": 6},
     ]
     answer = "".join(map(str, ans))
-    detail = "Wires: " + ", ".join(f"{i + 1} {c}{' striped' if s else ''}" for i, (c, s) in enumerate(wires)) + \
-        f"; serial {serial}; order {', '.join(order)}"
+    striped = [str(i + 1) for i, (_, s) in enumerate(wires) if s]
+    printed = [str(i) for i in range(1, 7) if str(i) in serial]
+    detail = ("Wires: " + ", ".join(f"{i + 1} {c}" for i, (c, _) in enumerate(wires)) + ".\n"
+              f"Leave alone: striped ({', '.join(striped) or 'none'}) and any number in the serial {serial} "
+              f"({', '.join(printed) or 'none'}).\n"
+              f"Colour order: {', '.join(order)}. The serial ends in {serial[-1]}, "
+              f"{'odd, so cut in reverse' if int(serial[-1]) % 2 else 'even, so keep that order'}.")
     return {"answer": answer, "cards": cards, "hint": f"The first wire to cut is wire {answer[0]}.",
             "detail": detail, "shown": " then ".join(answer)}
 
@@ -274,8 +280,10 @@ def _stage3(rng: random.Random) -> dict:
         {"kind": "input_walk", "text": "You are in the dark. Build the route with your arrows, then send it. Every step must be safe.",
          "max": 20},
     ]
-    detail = (f"Start {_cell(*start)}, exit {_cell(*target)} ({FLOOR_SYMBOLS[t]}), flooded "
-              f"{', '.join(sorted(_cell(*h) for h in hazards))}, UP = plan {EDGES[rot]}. Shortest walker route; any safe route counts.")
+    detail = (f"These are the arrows the Walker presses. Any other safe route also counts.\n"
+              f"From {_cell(*start)} to the {FLOOR_SYMBOLS[t]} at {_cell(*target)}. "
+              f"Flooded: {', '.join(sorted(_cell(*h) for h in hazards))}. "
+              f"The Walker's UP moves to the plan's {EDGES[rot]} edge.")
     arrows = {"U": "↑", "R": "→", "D": "↓", "L": "←"}
     return {"answer": walker, "cards": cards, "detail": detail,
             "hint": f"The Walker's first arrow is {arrows[walker[0]]}.",
@@ -327,8 +335,10 @@ def _stage4(rng: random.Random) -> dict:
                    "The lock dial uses 24-hour time. Midnight is 00, noon is 12."]},
         {"kind": "input_time", "text": "Set the lock dial to the opening time (24-hour), then send."},
     ]
-    detail = (f"Clock shows {h}:{m:02d}; {'mirror' if mirror else 'no mirror'} so real {_hm(real)}; "
-              f"{'+' if later else '-'}{oh}h{om:02d}m; {'PM' if pm else 'AM'}")
+    detail = (f"The clock shows {h}:{m:02d}. "
+              f"{f'It is a mirror image, so the real time is {_hm(real)}' if mirror else 'It is not a mirror image'}.\n"
+              f"Go {oh} hour{'s' if oh > 1 else ''} {om} minutes {'later' if later else 'earlier'}: {_hm(v)} "
+              f"{'PM' if pm else 'AM'}, which is {hh:02d}:{mm:02d} on the 24-hour dial.")
     return {"answer": answer, "cards": cards, "detail": detail,
             "hint": f"The real time on the clock (before the timer) is {_hm(real)}.",
             "shown": f"{hh:02d}:{mm:02d}"}
@@ -411,7 +421,7 @@ def _stage5(rng: random.Random) -> dict:
         cards.append(card)
     answer = "".join(map(str, code))
     return {"answer": answer, "cards": cards, "hint": f"Witness {names[liar]} is the liar.",
-            "detail": f"Liar: Witness {names[liar]}"}
+            "detail": f"Witness {names[liar]} is the liar. Believe the other four."}
 
 
 # --------------------------------------------------------------- the sets
@@ -459,7 +469,7 @@ def answer_key(set_no: int) -> list[dict]:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return gameclock.now()
 
 
 def _qr_png(url: str) -> bytes:
@@ -516,7 +526,8 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
     def _online(row) -> bool:
         if not row["last_seen"]:
             return False
-        return (_now() - datetime.fromisoformat(row["last_seen"])).total_seconds() < 12
+        # Real time, not game time: a phone can drop off during a pause too.
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(row["last_seen"])).total_seconds() < 12
 
     def _begin(conn, code: str, set_no: int) -> None:
         conn.execute("INSERT INTO keys_teams (team_code, set_no, started_at) VALUES (?, ?, ?)",
@@ -629,6 +640,7 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             row = conn.execute("SELECT team_code FROM sessions WHERE token=?", (token,)).fetchone()
             if row is None:
                 raise HTTPException(401, "Not logged in")
+            termination.refuse(conn, row["team_code"])
             key = _seats(conn, row["team_code"])[seat]["seat_key"]
         return Response(_qr_png(f"{base}/?seat={key}"), media_type="image/png",
                         headers={"Cache-Control": "no-store"})
@@ -698,7 +710,7 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             if not ok:
                 conn.execute("UPDATE keys_stages SET wrong = wrong + 1 WHERE team_code=? AND k=?", (team.code, k))
                 streak = kt["wrong_streak"] + 1
-                msg = f"Wrong. −{WRONG_PENALTY} points. Talk it through again."
+                msg = f"Wrong. −{WRONG_PENALTY} gold coins. Talk it through again."
                 if streak >= LOCK_AFTER_WRONG:
                     conn.execute("UPDATE keys_teams SET locked_until=?, wrong_streak=0 WHERE team_code=?",
                                  ((_now() + timedelta(seconds=LOCK_SECONDS)).isoformat(), team.code))
@@ -742,7 +754,8 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             seat = conn.execute("SELECT * FROM keys_seats WHERE seat_key=?", (key,)).fetchone()
             if seat is None:
                 raise HTTPException(404, "This QR code is not valid any more. Scan the one on your team's laptop again.")
-            now = _now().isoformat()
+            termination.refuse(conn, seat["team_code"])
+            now = datetime.now(timezone.utc).isoformat()    # real time, see _online
             conn.execute("UPDATE keys_seats SET joined_at=COALESCE(joined_at, ?), last_seen=? WHERE seat_key=?",
                          (now, now, key))
             code, s = seat["team_code"], seat["seat"]

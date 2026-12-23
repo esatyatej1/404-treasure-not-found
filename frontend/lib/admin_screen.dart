@@ -1,7 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'answer_book_screen.dart';
 import 'api.dart';
+import 'final_call.dart';
+import 'instructions_screen.dart';
+import 'pause_controls.dart';
 import 'round_console_screen.dart';
+import 'terminate_dialog.dart';
+import 'test_jump_card.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -20,16 +28,43 @@ class _AdminScreenState extends State<AdminScreen> {
   bool _busy = false;
   String? _error;
   Map<String, dynamic>? _overview;
+  List<Map<String, dynamic>> _playing = const [];
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _loadPlaying());
   }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  /// Where the teams are. The rest of the page works without it.
+  Future<void> _loadPlaying() async {
+    try {
+      final p = await widget.api.adminPlaying();
+      final o = await widget.api.adminOverview(); // the final call can end the hunt by itself
+      if (mounted) {
+        setState(() {
+          _playing = p;
+          _overview = o;
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _openBook([String? team]) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => AnswerBookScreen(api: widget.api, team: team)));
 
   String _msg(Object e) => e is ApiException ? e.message : 'Cannot reach the hunt server. Is the backend running?';
 
   Future<void> _load() async {
+    _loadPlaying();
     try {
       final o = await widget.api.adminOverview();
       if (mounted) {
@@ -93,6 +128,11 @@ class _AdminScreenState extends State<AdminScreen> {
                           style: HuntFonts.display(fontSize: 24, color: HuntColors.parchment)),
                     ),
                     IconButton(
+                      tooltip: 'Instructions',
+                      icon: const Icon(Icons.menu_book_rounded, color: HuntColors.seal),
+                      onPressed: () => InstructionsScreen.open(context),
+                    ),
+                    IconButton(
                       tooltip: 'Refresh',
                       icon: const Icon(Icons.refresh_rounded, color: HuntColors.muted),
                       onPressed: _load,
@@ -100,27 +140,34 @@ class _AdminScreenState extends State<AdminScreen> {
                   ]),
                 ),
                 Expanded(
-                  child: o == null
-                      ? Center(
-                          child: _error != null
-                              ? Padding(
-                                  padding: const EdgeInsets.all(24),
-                                  child: Text(_error!,
-                                      textAlign: TextAlign.center, style: const TextStyle(color: HuntColors.danger)),
-                                )
-                              : const CircularProgressIndicator(color: HuntColors.gold),
-                        )
-                      : ListView(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
-                          children: [
-                            Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 860),
-                                child: _body(o),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+                    children: [
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 860),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            // Always there, even while the rest loads or fails.
+                            PauseCard(api: widget.api),
+                            const SizedBox(height: 18),
+                            if (o != null)
+                              _body(o)
+                            else
+                              Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Center(
+                                  child: _error != null
+                                      ? Text(_error!,
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(color: HuntColors.danger))
+                                      : const CircularProgressIndicator(color: HuntColors.gold),
+                                ),
                               ),
-                            ),
-                          ],
+                          ]),
                         ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -144,6 +191,22 @@ class _AdminScreenState extends State<AdminScreen> {
         const SizedBox(height: 16),
         _huntCard(o),
         const SizedBox(height: 22),
+        const Row(children: [Eyebrow('Teams and answers'), SizedBox(width: 14), Expanded(child: Divider())]),
+        const SizedBox(height: 12),
+        _bigAction(
+          icon: Icons.menu_book_rounded,
+          color: HuntColors.seal,
+          title: 'Answer book, Round 1 to Round 10',
+          detail: 'Every answer on one page, start to finish. Follow a team or read any set.',
+          onTap: _openBook,
+        ),
+        const SizedBox(height: 10),
+        _teamsNow(rounds),
+        const SizedBox(height: 22),
+        const Row(children: [Eyebrow('Test a round'), SizedBox(width: 14), Expanded(child: Divider())]),
+        const SizedBox(height: 12),
+        TestJumpCard(api: widget.api, rounds: rounds, onDone: _load),
+        const SizedBox(height: 22),
         const Row(children: [Eyebrow('Rounds'), SizedBox(width: 14), Expanded(child: Divider())]),
         const SizedBox(height: 12),
         for (final r in rounds) ...[_roundCard(r), const SizedBox(height: 10)],
@@ -158,11 +221,11 @@ class _AdminScreenState extends State<AdminScreen> {
           icon: Icons.restart_alt_rounded,
           color: HuntColors.gold,
           title: 'Reset all progress',
-          detail: 'Every round, score and set assignment is cleared. Teams and their logins are kept.',
+          detail: 'Every round, gold total and set assignment is cleared. Teams and their logins are kept.',
           onTap: () => _reset('progress',
               title: 'Reset all progress',
-              detail: 'All ${rounds.length} rounds go back to the start for every team: answers, scores and '
-                  'assigned sets are deleted. Teams and logins stay.'),
+              detail: 'All ${rounds.length} rounds go back to the start for every team: answers, gold and '
+                  'assigned sets are deleted. Teams and logins stay, and terminated teams are back in.'),
         ),
         const SizedBox(height: 10),
         _bigAction(
@@ -199,7 +262,7 @@ class _AdminScreenState extends State<AdminScreen> {
           child: Text(
             start
                 ? 'Every round opens and the game clock runs. Teams still play in order: finishing a round reveals the next.'
-                : 'Every round closes for every team and all game clocks stop. Scores are kept.',
+                : 'Every round closes for every team and all game clocks stop. Gold is kept.',
             style: const TextStyle(color: HuntColors.parchment, fontSize: 15.5, height: 1.4),
           ),
         ),
@@ -229,9 +292,45 @@ class _AdminScreenState extends State<AdminScreen> {
     }
   }
 
+  Future<void> _cancelFinalCall() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Cancel the countdown?', style: HuntFonts.display(fontSize: 20, color: HuntColors.parchment)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: const Text(
+            'The hunt will not end by itself. The winner is decided once every team finishes, or when you end the hunt. '
+            'The countdown cannot be started again.',
+            style: TextStyle(color: HuntColors.parchment, fontSize: 15.5, height: 1.4),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            style: TextButton.styleFrom(foregroundColor: HuntColors.muted),
+            child: const Text('Keep it running'),
+          ),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Cancel countdown')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.adminCancelFinalCall();
+      await _load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_msg(e))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   /// One switch for the whole game, with its clock.
   Widget _huntCard(Map<String, dynamic> o) {
     final clock = GameClock.fromJson(o['hunt'] as Map<String, dynamic>?);
+    final call = FinalCall.fromJson(o['final_call'] as Map<String, dynamic>?);
     final allOpen = (o['rounds'] as List).every((r) => (r as Map)['status'] == 'live');
     final String line;
     if (clock.running) {
@@ -272,8 +371,141 @@ class _AdminScreenState extends State<AdminScreen> {
               icon: const Icon(Icons.stop_rounded),
               label: const Text('End the hunt'),
             ),
+          if (call != null && call.running)
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _cancelFinalCall,
+              icon: const Icon(Icons.timer_off_outlined),
+              label: const Text('Cancel the countdown'),
+            ),
         ]),
       ]),
+    );
+  }
+
+  Future<void> _terminate(Map<String, dynamic> t) async {
+    final code = t['code'] as String, name = t['team_name'] as String;
+    final back = t['terminated'] == true;
+    final String? reason;
+    if (back) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text('Bring $name back?', style: HuntFonts.display(fontSize: 20, color: HuntColors.parchment)),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: const Text(
+              'The team carries on where it was stopped, with its gold, and returns to the TV board. '
+              'Its clocks kept running while it was out.',
+              style: TextStyle(color: HuntColors.parchment, fontSize: 15.5, height: 1.4),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              style: TextButton.styleFrom(foregroundColor: HuntColors.muted),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Bring back')),
+          ],
+        ),
+      );
+      reason = ok == true ? '' : null;
+    } else {
+      reason = await askTermination(context, name);
+    }
+    if (reason == null || !mounted) return;
+    setState(() => _busy = true);
+    String text;
+    try {
+      await widget.api.adminTerminate(code, terminated: !back, reason: reason);
+      await _loadPlaying();
+      text = back ? '$name is back in the hunt' : '$name has been terminated';
+    } catch (e) {
+      text = _msg(e);
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Each team, the round it is in and the set it is playing. Tap for its answers.
+  Widget _teamsNow(List<Map<String, dynamic>> rounds) {
+    final teams = shownTeams(_playing);
+    if (teams.isEmpty) return const SizedBox.shrink();
+    final narrow = MediaQuery.sizeOf(context).width < 620;
+    Widget row(Map<String, dynamic> t) {
+      final out = t['terminated'] == true;
+      final reason = t['reason'] as String? ?? '';
+      final now = out ? null : t['now'] as int?;
+      final mine = teamRound(t, now);
+      final set = mine?['set'] as int?;
+      final name = rounds.where((r) => r['number'] == now).firstOrNull?['name'];
+      final total = mine?['total'] as int? ?? 0;
+      final done = mine?['done'] as int? ?? 0;
+      return InkWell(
+        onTap: () => _openBook(t['code'] as String),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: HuntColors.line))),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${t['team_name']}${t['is_test'] == true ? ' (test)' : ''}',
+                    style: HuntFonts.display(fontSize: 17, fontWeight: FontWeight.w800, color: HuntColors.parchment)),
+                Text(
+                    out
+                        ? [whereNow(t), if (reason.isNotEmpty) reason].join('  ·  ')
+                        : now == null
+                        ? whereNow(t)
+                        : ['Round $now: $name', if (total > 0) now == 7 ? 'minute $done of $total' : '$done of $total done'].join('  ·  '),
+                    style: TextStyle(
+                        color: out ? HuntColors.danger : HuntColors.muted,
+                        fontWeight: out ? FontWeight.w700 : null,
+                        fontSize: 15)),
+              ]),
+            ),
+            if (now != null)
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: HuntStyle.pill(set == null ? HuntColors.muted : HuntColors.teal),
+                child: Text(set == null ? 'No set' : 'Set $set',
+                    style: HuntFonts.body(
+                        fontSize: 18, fontWeight: FontWeight.w800, color: set == null ? HuntColors.muted : HuntColors.teal)),
+              ),
+            if (!narrow)
+              const Text('Answers', style: TextStyle(color: HuntColors.seal, fontWeight: FontWeight.w700, fontSize: 16)),
+            const Icon(Icons.chevron_right_rounded, color: HuntColors.seal),
+            const SizedBox(width: 6),
+            if (narrow)
+              IconButton(
+                tooltip: out ? 'Bring back' : 'Terminate',
+                onPressed: _busy ? null : () => _terminate(t),
+                icon: Icon(out ? Icons.undo_rounded : Icons.block_rounded, color: out ? HuntColors.forest : HuntColors.danger),
+              )
+            else
+              SizedBox(
+                width: 150,
+                child: OutlinedButton(
+                  onPressed: _busy ? null : () => _terminate(t),
+                  style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      foregroundColor: out ? HuntColors.forest : HuntColors.danger,
+                      side: BorderSide(color: (out ? HuntColors.forest : HuntColors.danger).withValues(alpha: 0.6))),
+                  child: Text(out ? 'Bring back' : 'Terminate'),
+                ),
+              ),
+          ]),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: HuntStyle.card(),
+      child: Material(
+        color: Colors.transparent,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final t in teams) row(t)]),
+      ),
     );
   }
 

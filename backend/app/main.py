@@ -14,11 +14,14 @@ from contextlib import asynccontextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
+from starlette.datastructures import Headers
 
-from . import console, ghost, guardian, keys, market, maze, rapid, sequence, shadow, spot, vault, whisper
+from . import awards, commentary, console, finalcall, gameclock, ghost, guardian, keys, market, maze, rapid, rivals, sequence, shadow, spot, termination, testjump, vault, whisper
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "hunt.db"
 
@@ -132,6 +135,8 @@ def init_db() -> None:
         keys.init_tables(conn)
         guardian.init_tables(conn)
         sequence.init_tables(conn)
+        gameclock.init_tables(conn)
+        termination.init_tables(conn)
         # TESTING ONLY: default login admin / admin (set TEST_ACCOUNT=0 to disable).
         if os.environ.get("TEST_ACCOUNT", "1") != "0" and not conn.execute(
             "SELECT 1 FROM teams WHERE username = 'admin' COLLATE NOCASE"
@@ -165,10 +170,39 @@ def init_db() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    watcher = finalcall.Watcher(db)
+    watcher.start()
     yield
+    watcher.stop()
+
+
+class PauseGate:
+    """While the game is paused, teams can look but not play (423).
+
+    Reading, logging in or out and registering still work, and so does everything
+    for the organisers."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if gameclock.is_paused() and scope["type"] == "http" and self._is_play(scope):
+            headers = Headers(scope=scope)
+            if not await run_in_threadpool(is_organiser, headers.get("x-admin-key"), headers.get("authorization")):
+                await JSONResponse({"detail": "The game is paused by the organisers"}, 423)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    def _is_play(scope) -> bool:
+        path = scope["path"]
+        return (scope["method"] not in ("GET", "HEAD", "OPTIONS") and path.startswith("/api/")
+                and not path.startswith("/api/admin/") and path not in ("/api/login", "/api/logout", "/api/teams"))
 
 
 app = FastAPI(title="Cipher Hunt API", version="0.3.0", lifespan=lifespan)
+app.add_middleware(PauseGate)
+# CORS stays last here, which makes it the outermost: the 423 needs its headers too.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -284,7 +318,8 @@ def _new_code(conn: sqlite3.Connection) -> str:
             return code
 
 
-def current_team(authorization: str | None = Header(default=None)) -> Team:
+def session_team(authorization: str | None = Header(default=None)) -> Team:
+    """Whoever is logged in, even a terminated team. Rounds use current_team."""
     token = (authorization or "").removeprefix("Bearer ").strip()
     if not token:
         raise HTTPException(401, "Not logged in")
@@ -296,11 +331,17 @@ def current_team(authorization: str | None = Header(default=None)) -> Team:
     return team
 
 
-def require_admin(x_admin_key: str | None = Header(default=None),
-                  authorization: str | None = Header(default=None)) -> None:
-    """Organiser access: the logged-in admin account, or the organiser key (old HTML consoles)."""
-    if x_admin_key and hmac.compare_digest(x_admin_key, ADMIN_KEY):
-        return
+def current_team(team: Team = Depends(session_team)) -> Team:
+    """The logged-in team, if it may still play."""
+    with closing(db()) as conn:
+        termination.refuse(conn, team.code)
+    return team
+
+
+def is_organiser(x_admin_key: str | None, authorization: str | None) -> bool:
+    """The logged-in admin account, or the organiser key (old HTML consoles)."""
+    if x_admin_key and hmac.compare_digest(x_admin_key.encode(), ADMIN_KEY.encode()):
+        return True
     token = (authorization or "").removeprefix("Bearer ").strip()
     if token:
         with closing(db()) as conn:
@@ -308,9 +349,14 @@ def require_admin(x_admin_key: str | None = Header(default=None),
                 "SELECT t.username FROM sessions s JOIN teams t ON t.code = s.team_code WHERE s.token = ?",
                 (token,),
             ).fetchone()
-        if row and (row["username"] or "").lower() == "admin":
-            return
-    raise HTTPException(403, "Organisers only: log in with the admin account")
+        return bool(row) and (row["username"] or "").lower() == "admin"
+    return False
+
+
+def require_admin(x_admin_key: str | None = Header(default=None),
+                  authorization: str | None = Header(default=None)) -> None:
+    if not is_organiser(x_admin_key, authorization):
+        raise HTTPException(403, "Organisers only: log in with the admin account")
 
 
 # Round 1 - Whisper Chain (audio clues), see whisper.py
@@ -456,8 +502,16 @@ def logout(authorization: str | None = Header(default=None)) -> None:
 
 
 @app.get("/api/me", response_model=Team)
-def me(team: Team = Depends(current_team)) -> Team:
+def me(team: Team = Depends(session_team)) -> Team:
     return team
+
+
+@app.get("/api/me/termination")
+def my_termination(response: Response, team: Team = Depends(session_team)) -> dict:
+    """Has this team been thrown out? Every logged-in screen polls it."""
+    response.headers["Cache-Control"] = "no-store"
+    with closing(db()) as conn:
+        return termination.status(conn, team.code)
 
 
 # How far each team is inside each round: (round, team) -> (done, total, unit).
@@ -485,7 +539,7 @@ def _inner_progress(conn: sqlite3.Connection) -> dict[tuple[int, str], tuple[int
     for code, mins in market.progress_rows(conn):
         out[(7, code)] = (mins, market.DURATION_S // 60)
     for code, done in ghost.progress_rows(conn):
-        out[(8, code)] = (min(done, ghost.N_STEPS + 1), ghost.N_STEPS + 1)
+        out[(8, code)] = (min(done, ghost.N_PLACES), ghost.N_PLACES)
     for code, done in keys.progress_rows(conn):
         out[(9, code)] = (min(done, keys.N_STAGES), keys.N_STAGES)
     for code, done in guardian.progress_rows(conn):
@@ -493,15 +547,21 @@ def _inner_progress(conn: sqlite3.Connection) -> dict[tuple[int, str], tuple[int
     return out
 
 
-@app.get("/api/dashboard")
-def dashboard() -> dict:
-    """Public live view: every round, and every team's progress in each."""
+def _board() -> dict:
+    """Every round, and every team's progress in each."""
+    finalcall.tick(db)      # so a finish and its countdown show up together
     with closing(db()) as conn:
         rounds = [dict(r) for r in conn.execute("SELECT * FROM rounds ORDER BY number")]
         inner = _inner_progress(conn)
+        sets = console.team_sets(conn)
         market_feed = market.tv_feed(conn)
         guard_feed = guardian.tv_feed(conn)
         hunt = sequence.hunt(conn)
+        out_codes = termination.codes(conn)
+        # test1 to test4 are on the board only while someone is testing with them,
+        # and never once a real team has registered.
+        users = {r["code"]: (r["username"] or "").lower() for r in conn.execute("SELECT code, username FROM teams")}
+        real_teams = any(u != "admin" and u not in sequence.TESTERS for u in users.values())
         teams = []
         for t in conn.execute("SELECT code, name, leader, username FROM teams ORDER BY created_at"):
             prog = {
@@ -525,6 +585,7 @@ def dashboard() -> dict:
                         "total": inner.get((rd["number"], t["code"]), (0, 0))[1],
                         "unit": INNER_UNITS.get(rd["number"], "STEP"),
                         "access": acc[rd["number"]],
+                        "set": sets.get((rd["number"], t["code"])),
                         "seconds": clock["rounds"].get(rd["number"]),
                     }
                 )
@@ -537,7 +598,8 @@ def dashboard() -> dict:
                     "team_name": t["name"],
                     "leader": t["leader"],
                     "size": size,
-                    "is_test": (t["username"] or "").lower() == "admin",
+                    "is_test": users.get(t["code"]) == "admin" or (
+                        users.get(t["code"]) in sequence.TESTERS and (real_teams or not clock["started"])),
                     "rounds": per_round,
                     "completed": sum(1 for x in per_round if x["status"] == "completed"),
                     "total_score": sum(x["score"] for x in per_round),
@@ -551,26 +613,100 @@ def dashboard() -> dict:
             x["round"] == rd["number"] and x["access"] not in ("sealed", "waiting")
             for t in teams if not t["is_test"] for x in t["rounds"]
         )
-    # Rank: score, then most rounds completed; ties share a rank.
-    teams.sort(key=lambda x: (-x["total_score"], -x["completed"], x["team_name"].lower()))
+    # A terminated team is off the board: no place, no win, and nobody waits for it.
+    out_names = {t["team_name"] for t in teams if t["code"] in out_codes}
+    teams = [t for t in teams if t["code"] not in out_codes]
+    market_feed = [e for e in market_feed if not out_names & {e["attacker_name"], e["target_name"]}]
+    guard_feed = [e for e in guard_feed if e["team"] not in out_names]
+    # Rank: finishers first, then gold (see sequence.standing); ties share a rank.
+    # Hidden test teams go last, so they never take a real team's place.
+    teams.sort(key=lambda x: (x["is_test"], *sequence.standing(x), x["team_name"].lower()))
     rank, prev = 0, None
     for i, t in enumerate(teams, start=1):
-        key = (t["total_score"], t["completed"])
+        key = (t["is_test"], *sequence.standing(t))
         if key != prev:
             rank, prev = i, key
         t["rank"] = rank
     with closing(db()) as conn:
         result = sequence.result(conn, teams)
-    return {
+        crossed = sequence.finish_places(conn, teams)
+        final_call = finalcall.status(conn)
+    for t in teams:
+        t["finish_place"] = crossed.get(t["code"])      # None until the team finishes
+    out = {
         "rounds": rounds,
         "teams": teams,
         "market_feed": market_feed,
         "guard_feed": guard_feed,
         "hunt": hunt,
         "result": result,
+        "final_call": final_call,
         "max_teams": MAX_TEAMS,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+    return out
+
+
+@app.get("/api/dashboard")
+def dashboard() -> dict:
+    """Public live view."""
+    out = _board()
+    out["commentary"] = commentary.update(out)     # the TV commentator: never waits for Claude
+    out["result"]["awards"] = awards.current(db, out)       # [] until they are ready
+    return out
+
+
+@app.get("/api/rivals")
+def rival_news(response: Response, team: Team = Depends(current_team)) -> dict:
+    """Who has finished which round, for every team's screen. Never calls the commentator."""
+    response.headers["Cache-Control"] = "no-store"
+    with closing(db()) as conn:
+        names = ("admin", *sequence.TESTERS)
+        excluded = {r["code"] for r in conn.execute(
+            f"SELECT code FROM teams WHERE lower(username) IN ({','.join('?' * len(names))})", names)}
+    return rivals.news(rivals.board(_board), team.code, excluded)
+
+
+# ------------------------------------------------- pause and announcements
+class PauseReq(BaseModel):
+    message: str | None = Field(default=None, max_length=500)
+
+
+class AnnounceReq(BaseModel):
+    title: str | None = Field(default=None, max_length=80)
+    message: str = Field(max_length=500)
+
+    @field_validator("message")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        v = v.strip()       # line breaks inside the message stay
+        if not v:
+            raise ValueError("must not be blank")
+        return v
+
+
+@app.get("/api/broadcast")
+async def broadcast(response: Response) -> dict:
+    """Is the game paused, and what to show. Every device polls this, so it never touches the database."""
+    response.headers["Cache-Control"] = "no-store"
+    return gameclock.broadcast()
+
+
+@app.post("/api/admin/pause", dependencies=[Depends(require_admin)])
+def admin_pause(req: PauseReq | None = None) -> dict:
+    """Stop the game for everyone, until resume."""
+    return gameclock.pause(db, "pause", message=((req and req.message) or "").strip())
+
+
+@app.post("/api/admin/announce", dependencies=[Depends(require_admin)])
+def admin_announce(req: AnnounceReq) -> dict:
+    """Show a message on every screen; the game is paused until resume."""
+    return gameclock.pause(db, "announcement", title=(req.title or "").strip(), message=req.message)
+
+
+@app.post("/api/admin/resume", dependencies=[Depends(require_admin)])
+def admin_resume() -> dict:
+    return gameclock.resume(db)
 
 
 # -------------------------------------------------- organiser (admin) routes
@@ -606,6 +742,14 @@ def admin_hunt(action: str) -> dict:
         return sequence.hunt(conn)
 
 
+@app.post("/api/admin/final-call/cancel", dependencies=[Depends(require_admin)])
+def admin_cancel_final_call() -> dict:
+    """Stop the countdown that ends the hunt; the winner is then decided as usual."""
+    with closing(db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        return {"cancelled": finalcall.cancel(conn)}
+
+
 class SkipUpdate(BaseModel):
     skip: bool
 
@@ -621,6 +765,29 @@ def admin_skip_round(code: str, number: int, req: SkipUpdate) -> dict:
     return {"team": code, "round": number, "skip": req.skip}
 
 
+class TerminationUpdate(BaseModel):
+    terminated: bool
+    reason: str = Field(default="", max_length=200)
+
+
+@app.put("/api/admin/teams/{code}/termination", dependencies=[Depends(require_admin)])
+def admin_terminate(code: str, req: TerminationUpdate) -> dict:
+    """Throw a team out of the hunt, whatever round it is in, or bring it back where it was."""
+    code = code.strip().upper()
+    with closing(db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT username FROM teams WHERE code = ?", (code,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "No team with that code")
+        if (row["username"] or "").lower() == "admin":
+            raise HTTPException(409, "The admin account cannot be terminated")
+        if req.terminated:
+            termination.terminate(conn, code, _clean(req.reason))
+        else:
+            termination.reinstate(conn, code)
+        return {"team": code, **termination.status(conn, code)}
+
+
 @app.put("/api/admin/teams/{code}/rounds/{number}", dependencies=[Depends(require_admin)])
 def admin_set_progress(code: str, number: int, req: ProgressUpdate) -> dict:
     code = code.strip().upper()
@@ -629,7 +796,7 @@ def admin_set_progress(code: str, number: int, req: ProgressUpdate) -> dict:
     with closing(db()) as conn, conn:
         conn.execute("INSERT OR IGNORE INTO team_rounds (team_code, round_no) VALUES (?, ?)", (code, number))
         if req.status is not None:
-            finished = datetime.now(timezone.utc).isoformat() if req.status == "completed" else None
+            finished = gameclock.now().isoformat() if req.status == "completed" else None
             conn.execute(
                 "UPDATE team_rounds SET status = ?, finished_at = ? WHERE team_code = ? AND round_no = ?",
                 (req.status, finished, code, number),
@@ -710,15 +877,17 @@ def admin_overview() -> dict:
             rounds.append({"number": number, "name": name, "status": status,
                            "sets_in_use": started, "completed": done})
         hunt = sequence.hunt(conn)
+        final_call = finalcall.status(conn)
         backups = sorted((p.name for p in BACKUP_DIR.glob("hunt-*.db")), reverse=True) if BACKUP_DIR.exists() else []
-    return {"teams": teams, "max_teams": MAX_TEAMS, "rounds": rounds, "hunt": hunt,
+    return {"teams": teams, "max_teams": MAX_TEAMS, "rounds": rounds, "hunt": hunt, "final_call": final_call,
             "backups": backups[:5]}
 
 
 @app.post("/api/admin/reset", dependencies=[Depends(require_admin)])
 def admin_reset(req: ResetRequest) -> dict:
     """round: one round's play + set assignments; progress: every round, teams kept;
-    everything: also deletes every team (the admin test team is re-made)."""
+    everything: also deletes every team (the admin test team is re-made).
+    The game clock is left alone: stored times depend on it, and a pause stays on."""
     if req.scope not in RESET_SCOPES:
         raise HTTPException(422, f"scope must be one of {RESET_SCOPES}")
     if req.confirm.strip().upper() != "RESET":
@@ -737,6 +906,8 @@ def admin_reset(req: ResetRequest) -> dict:
             f"WHERE round_no IN ({marks})", numbers,
         )
         sequence.clear(conn, req.round if req.scope == "round" else None)
+        if req.scope != "round":
+            termination.clear(conn)     # a fresh start for every team
         if req.scope == "everything":
             conn.execute("DELETE FROM sessions")
             conn.execute("DELETE FROM team_members")
@@ -746,6 +917,35 @@ def admin_reset(req: ResetRequest) -> dict:
     if req.scope == "everything":
         init_db()  # re-creates the admin test team and its round rows
     return {"scope": req.scope, "rounds": numbers, "backup": backup}
+
+
+class JumpRequest(BaseModel):
+    round: int = Field(ge=1, le=len(ROUNDS))
+    users: list[str] = Field(min_length=1)
+
+
+@app.post("/api/admin/testers/jump", dependencies=[Depends(require_admin)])
+def admin_jump_testers(req: JumpRequest) -> dict:
+    """Start test teams at any round, with the rounds before it finished for random gold.
+    Real teams can never be moved this way."""
+    users = sorted({u.strip().lower() for u in req.users})
+    if not set(users) <= set(sequence.TESTERS):
+        raise HTTPException(422, "Only the test accounts can be moved")
+    backup = _backup_db("testjump")
+    with closing(db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT status FROM rounds WHERE number = ?", (req.round,)).fetchone()[0] == "closed":
+            raise HTTPException(409, f"Round {req.round} is closed. Open it first, then send the test teams there.")
+        codes = [r["code"] for r in conn.execute(
+            f"SELECT code FROM teams WHERE LOWER(username) IN ({','.join('?' * len(users))}) ORDER BY username", users)]
+        if len(codes) < len(users):
+            raise HTTPException(404, "A test account is missing. A factory reset makes them again.")
+        for code in codes:
+            termination.reinstate(conn, code)       # sent to play, so it may play
+        teams = [testjump.jump(conn, code, req.round, ROUND_TABLES) for code in codes]
+        # These rounds were never played: the TV commentator should not cheer for them.
+        commentary.hush(("round", t["code"], r["round"], r["finished_at"]) for t in teams for r in t["rounds"])
+    return {"round": req.round, "teams": teams, "backup": backup}
 
 
 # ------------------------------------------------- in-app organiser console
@@ -799,3 +999,40 @@ def admin_console(number: int) -> dict:
 @app.get("/api/admin/console/{number}/answers/{set_no}", dependencies=[Depends(require_admin)])
 def admin_console_answers(number: int, set_no: int) -> dict:
     return {"round": number, "set": set_no, "items": console.answer_key(number, set_no)}
+
+
+@app.get("/api/admin/answers", dependencies=[Depends(require_admin)])
+def admin_answer_book() -> dict:
+    """Rounds 1 to 10 with every set's answers, start to finish."""
+    names = {n: name for n, name, _kind in ROUNDS}
+    return {"rounds": [{**r, "name": names[r["number"]]} for r in console.answer_book()]}
+
+
+@app.get("/api/admin/playing", dependencies=[Depends(require_admin)])
+def admin_playing() -> dict:
+    """Where every team is right now and which set it has in each round, plus the
+    two answers that change as they play: the maze route and the Black Market job."""
+    with closing(db()) as conn:
+        inner, sets = _inner_progress(conn), console.team_sets(conn)
+        teams = []
+        for t in conn.execute("SELECT code, name, username FROM teams ORDER BY created_at").fetchall():
+            code, user = t["code"], (t["username"] or "").lower()
+            acc = sequence.access(conn, code)
+            rounds = []
+            for n, a in acc.items():
+                done, total = inner.get((n, code), (0, 0))
+                rounds.append({"round": n, "access": a, "set": sets.get((n, code)),
+                               "done": done, "total": total, "unit": INNER_UNITS.get(n, "STEP")})
+            now = next((n for n, a in acc.items() if a == "playing"), None)
+            live = {}
+            if acc.get(4) == "playing" and (route := console.maze_live(conn, code)):
+                live["4"] = route
+            if acc.get(7) == "playing" and (job := console.live_job(
+                    conn.execute("SELECT * FROM market_teams WHERE team_code = ?", (code,)).fetchone())):
+                live["7"] = job
+            teams.append({"code": code, "team_name": t["name"], "username": t["username"],
+                          "is_test": user in ("admin", *sequence.TESTERS), "now": now,
+                          "next": next((n for n, a in acc.items() if a in ("open", "waiting")), None),
+                          "finished": sequence.finished(acc), "rounds": rounds, "live": live,
+                          **termination.status(conn, code)})
+    return {"teams": teams}

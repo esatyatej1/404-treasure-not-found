@@ -5,19 +5,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'pause.dart';
+import 'round_guide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 /// Round 8 - Ghost Signal. A real-world hunt: decode the riddle, work out the
-/// place, find the tiny QR sticker there and scan it with the phone camera
-/// (or type its 4-letter code). 8 beacons, then the Ghost Room, then put the
-/// ghost's 8 words in order.
+/// place, find the tiny QR sticker there, scan it with any phone (which only
+/// shows a code) and type that code here. 3 beacons, then the Ghost Room, then put the
+/// ghost's 8 words in order. Every riddle sits behind two word seals.
 class GhostScreen extends StatefulWidget {
-  const GhostScreen({super.key, required this.api, this.scanCode});
+  const GhostScreen({super.key, required this.api});
   final HuntApi api;
-
-  /// Set when the screen was opened by a QR scan link: sent once on load.
-  final String? scanCode;
 
   @override
   State<GhostScreen> createState() => _GhostScreenState();
@@ -28,15 +27,17 @@ class _GhostScreenState extends State<GhostScreen> {
   static const _signal = HuntColors.teal;
 
   GhostState? _s;
-  DateTime _fetchedAt = DateTime.now();
+  DateTime _fetchedAt = HuntPause.now();
   String? _loadError;
   String? _message;
   String _messageKind = 'info'; // good | bad | warn | info
   bool _busy = false;
   int _shownStep = -1;
+  int _shownSeal = 0;
   String _shownPhase = '';
 
   final _code = TextEditingController();
+  final _word = TextEditingController();
   final List<int> _order = []; // indices into fragments, in the order tapped
 
   Timer? _tick;
@@ -45,7 +46,7 @@ class _GhostScreenState extends State<GhostScreen> {
   @override
   void initState() {
     super.initState();
-    _boot();
+    _load();
     _tick = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (mounted) setState(() {});
     });
@@ -60,16 +61,11 @@ class _GhostScreenState extends State<GhostScreen> {
     _tick?.cancel();
     _poll?.cancel();
     _code.dispose();
+    _word.dispose();
     super.dispose();
   }
 
   // ------------------------------------------------------------- data
-  Future<void> _boot() async {
-    await _load();
-    final scan = widget.scanCode;
-    if (scan != null && mounted) await _scan(scan, fromCamera: true);
-  }
-
   Future<void> _load() async {
     try {
       _apply(await widget.api.ghostState());
@@ -83,9 +79,12 @@ class _GhostScreenState extends State<GhostScreen> {
     if (!mounted) return;
     setState(() {
       _s = s;
-      _fetchedAt = DateTime.now();
-      if (s.step != _shownStep || s.phase != _shownPhase) {
+      _fetchedAt = HuntPause.now();
+      final seal = s.clue?.seal ?? 0;
+      if (s.step != _shownStep || s.phase != _shownPhase || seal != _shownSeal) {
         _shownStep = s.step;
+        _shownSeal = seal;
+        _word.clear();
         _shownPhase = s.phase;
         _order.clear();
       }
@@ -130,15 +129,24 @@ class _GhostScreenState extends State<GhostScreen> {
         _apply(await widget.api.ghostStart());
       });
 
-  Future<void> _scan(String raw, {bool fromCamera = false}) => _run(() async {
+  Future<void> _scan(String raw) => _run(() async {
         final code = raw.trim().toUpperCase();
         if (code.isEmpty) {
-          _flash('Type the 4 letters printed under the sticker.', 'warn');
+          _flash('Type the 4-character code your phone showed.', 'warn');
           return;
         }
         final r = await widget.api.ghostScan(code);
         _code.clear();
         _reply(r);
+      });
+
+  Future<void> _breakSeal() => _run(() async {
+        final word = _word.text.trim();
+        if (word.isEmpty && !(_s?.isAdmin ?? false)) {
+          _flash('Type the word this seal is hiding.', 'warn');
+          return;
+        }
+        _reply(await widget.api.ghostSeal(word));
       });
 
   Future<void> _skip() => _run(() async => _reply(await widget.api.ghostAdminSkip()));
@@ -149,12 +157,12 @@ class _GhostScreenState extends State<GhostScreen> {
     final cost = s.phase == 'final' ? s.fin?.nextHintCost ?? 0 : s.clue?.nextHintCost ?? 0;
     final name = s.phase == 'final'
         ? ((s.fin?.hintsUsed ?? 0) == 0 ? 'the first and last word' : 'every word position')
-        : (s.clue == null ? '' : s.clue!.hintNames[s.clue!.hints.length]).toLowerCase();
+        : (s.clue?.nextHintName ?? '').toLowerCase();
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Buy a hint?'),
-        content: Text('Reveal $name for $cost points?'),
+        content: Text('Reveal $name for $cost gold coins?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: Text('Reveal (−$cost)')),
@@ -185,13 +193,13 @@ class _GhostScreenState extends State<GhostScreen> {
     final s = _s;
     if (s == null) return 0;
     if (s.finished || !s.started) return s.elapsedSeconds;
-    return s.elapsedSeconds + DateTime.now().difference(_fetchedAt).inSeconds;
+    return s.elapsedSeconds + HuntPause.now().difference(_fetchedAt).inSeconds;
   }
 
   int get _jamLeft {
     final s = _s;
     if (s == null) return 0;
-    return math.max(0, s.jamSeconds - DateTime.now().difference(_fetchedAt).inSeconds);
+    return math.max(0, s.jamSeconds - HuntPause.now().difference(_fetchedAt).inSeconds);
   }
 
   static String _mmss(num secs) {
@@ -248,7 +256,7 @@ class _GhostScreenState extends State<GhostScreen> {
         trailing: [
           if (s != null && s.started) HuntPill(icon: Icons.timer_outlined, text: _mmss(_elapsed), color: HuntColors.parchment),
           if (s != null && s.started) const SizedBox(width: 8),
-          if (s != null && s.started) HuntPill(icon: Icons.stars_rounded, text: '${s.score} pts', color: HuntColors.gold),
+          if (s != null && s.started) HuntPill.gold(s.score),
         ],
       );
 
@@ -312,14 +320,6 @@ class _GhostScreenState extends State<GhostScreen> {
   Widget _intro(GhostState s) {
     final live = s.roundStatus == 'live';
     final closed = s.roundStatus == 'closed';
-    Widget rule(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 19, color: _signal),
-            const SizedBox(width: 12),
-            Expanded(child: Text(t, style: const TextStyle(color: HuntColors.parchment, fontSize: 15, height: 1.4))),
-          ]),
-        );
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(22),
@@ -333,20 +333,7 @@ class _GhostScreenState extends State<GhostScreen> {
           const Text('A ghost is broadcasting in pieces. Its beacons are hidden around the venue.',
               style: TextStyle(color: HuntColors.muted, fontSize: 16, fontStyle: FontStyle.italic)),
           const SizedBox(height: 18),
-          rule(Icons.lock_outline_rounded,
-              'Each riddle arrives encrypted, and every riddle uses a different cipher. Decode it, then work out which place it describes. The riddles are hard on purpose.'),
-          rule(Icons.qr_code_2_rounded,
-              'At that place, find a tiny 3 cm QR sticker. Open your phone camera, point it at the sticker and tap the link. Or type the 4 letters printed under it.'),
-          rule(Icons.alt_route_rounded,
-              'Only your next beacon counts. Other teams have other routes, so following them will not help.'),
-          rule(Icons.warning_amber_rounded,
-              'Wrong beacon: −3. Decoy sticker: −15. Three wrong scans in a row jam your signal for 45 seconds.'),
-          rule(Icons.extension_rounded,
-              'Each beacon gives one word of the ghost\'s message, out of order. After 8 beacons, find the Ghost Room and put the 8 words in order.'),
-          rule(Icons.stars_rounded,
-              '${s.beaconPoints} points a beacon, ${s.finalPointsMax} for the message, up to 80 speed bonus. Three hints a riddle: the method, the plain riddle, the exact spot.'),
-          rule(Icons.phone_iphone_rounded,
-              'Every phone in your team can be logged in and scan. All scans count for the team.'),
+          const RoundRules(8),
           const SizedBox(height: 12),
           if (!live)
             Container(
@@ -432,12 +419,13 @@ class _GhostScreenState extends State<GhostScreen> {
   // -------------------------------------------------------------- meter
   Widget _meter(GhostState s) {
     final ghostLit = s.phase == 'final';
+    final beacons = s.total - 1;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: _card(),
       child: Column(children: [
         Row(children: [
-          for (var k = 0; k < s.total; k++)
+          for (var k = 0; k < beacons; k++)
             Expanded(
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 400),
@@ -464,7 +452,7 @@ class _GhostScreenState extends State<GhostScreen> {
         ]),
         const SizedBox(height: 8),
         Row(children: [
-          Text('Beacons found: ${s.step} of ${s.total}', style: _label),
+          Text('Places reached: ${s.step} of ${s.total}', style: _label),
           const Spacer(),
           if (s.penalties > 0)
             Text('Penalties −${s.penalties}', style: _label.copyWith(color: HuntColors.danger)),
@@ -483,49 +471,89 @@ class _GhostScreenState extends State<GhostScreen> {
         decoration: _card(accent: c.isGhost ? HuntColors.violet : _signal),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text(c.isGhost ? 'Final riddle: the Ghost Room' : 'Riddle ${c.n} of ${s.total}',
+            Text(c.isGhost ? 'Place ${c.n} of ${s.total}: the Ghost Room' : 'Place ${c.n} of ${s.total}',
                 style: HuntFonts.display(fontSize: 18, fontWeight: FontWeight.w700, color: HuntColors.parchment)),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: HuntStyle.pill(HuntColors.violet),
-              child: Text(c.cipher,
+              child: Text('Seal ${c.seal} of ${c.sealsTotal}: ${c.title}',
                   style: HuntFonts.body(color: HuntColors.violet, fontSize: 14, fontWeight: FontWeight.w700)),
             ),
           ]),
+          if (c.won.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('Words won here:', style: _label),
+              for (final w in c.won) _chip(w, lit: true),
+            ]),
+          ],
           const SizedBox(height: 14),
-          SelectableText(
-            c.text,
-            style: HuntFonts.code(fontSize: 18, height: 1.55, color: HuntColors.parchment, letterSpacing: 0.6),
-          ),
-          const SizedBox(height: 10),
-          Row(children: [
-            TextButton.icon(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: c.text));
-                _flash('Cipher text copied.', 'info');
-              },
-              icon: const Icon(Icons.copy_rounded, size: 16),
-              label: const Text('Copy'),
+          Text(c.cue,
+              style: const TextStyle(
+                  color: HuntColors.parchment, fontSize: 16, height: 1.45, fontStyle: FontStyle.italic)),
+          const SizedBox(height: 14),
+          if (c.isLight)
+            Center(child: _WanderingLight(key: ValueKey('light-${s.setNo}-${c.n}'), clue: c))
+          else
+            // Plain text on purpose: it cannot be selected or copied out.
+            Text(
+              c.text,
+              style: HuntFonts.code(
+                  fontSize: c.isRiddle ? 18 : 24, height: 1.55, color: HuntColors.parchment, letterSpacing: 0.6),
             ),
-          ]),
-          for (var i = 0; i < c.hints.length; i++) _hintLine(c.hintNames[i], c.hints[i], i),
+          if (!c.isRiddle) ...[const SizedBox(height: 16), _sealBox()],
+          for (final h in c.hints) _hintLine(h.name, h.text),
         ]),
       ),
       const SizedBox(height: 12),
-      _scanBox(s),
-      const SizedBox(height: 12),
+      if (c.isRiddle) ...[_scanBox(s), const SizedBox(height: 12)],
       if (c.hintsLeft > 0)
         OutlinedButton.icon(
           onPressed: _busy ? null : _hint,
           icon: const Icon(Icons.lightbulb_outline_rounded),
-          label: Text('Hint: ${c.hintNames[c.hints.length].toLowerCase()}  (−${c.nextHintCost})'),
+          label: Text('Hint: ${c.nextHintName.toLowerCase()}  (−${c.nextHintCost})'),
         ),
       const SizedBox(height: 14),
       _fragmentsCard(s),
     ];
   }
 
-  Widget _hintLine(String name, String text, int i) => Container(
+  /// Where the word behind a seal is typed.
+  Widget _sealBox() {
+    final off = _busy || _jamLeft > 0;
+    return Row(children: [
+      Expanded(
+        child: TextField(
+          controller: _word,
+          enabled: _jamLeft <= 0,
+          maxLength: 12,
+          textCapitalization: TextCapitalization.characters,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp('[A-Za-z]')),
+            TextInputFormatter.withFunction((o, n) => n.copyWith(text: n.text.toUpperCase())),
+          ],
+          style: HuntFonts.code(fontSize: 20, letterSpacing: 4, color: HuntColors.parchment),
+          decoration: const InputDecoration(
+            counterText: '',
+            labelText: 'The word behind this seal',
+            prefixIcon: Icon(Icons.key_rounded, size: 20),
+          ),
+          onSubmitted: (_) => _breakSeal(),
+        ),
+      ),
+      const SizedBox(width: 10),
+      SizedBox(
+        height: 54,
+        child: FilledButton.icon(
+          onPressed: off ? null : _breakSeal,
+          icon: const Icon(Icons.lock_open_rounded),
+          label: const Text('Break seal'),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _hintLine(String name, String text) => Container(
         margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -534,7 +562,7 @@ class _GhostScreenState extends State<GhostScreen> {
           border: Border.all(color: HuntColors.gold.withValues(alpha: 0.35)),
         ),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(i == 2 ? Icons.place_rounded : Icons.lightbulb_rounded, size: 18, color: HuntColors.gold),
+          Icon(name == 'The exact spot' ? Icons.place_rounded : Icons.lightbulb_rounded, size: 18, color: HuntColors.gold),
           const SizedBox(width: 10),
           Expanded(
             child: Text.rich(TextSpan(children: [
@@ -557,8 +585,8 @@ class _GhostScreenState extends State<GhostScreen> {
           Expanded(
             child: Text(
                 s.clue?.isGhost ?? false
-                    ? 'Found the Ghost Room? Scan its sticker with your phone camera, or type the 4-letter code printed under it.'
-                    : 'Found the place? Scan its sticker with your phone camera, or type the 4-letter code printed under it.',
+                    ? 'Found the Ghost Room? Scan its sticker with any phone, scratch the card to reveal the code, then type it here.'
+                    : 'Found the place? Scan its sticker with any phone, scratch the card to reveal the code, then type it here.',
                 style: const TextStyle(color: HuntColors.parchment, fontSize: 15, height: 1.35, fontWeight: FontWeight.w600)),
           ),
         ]),
@@ -601,13 +629,13 @@ class _GhostScreenState extends State<GhostScreen> {
         padding: const EdgeInsets.all(16),
         decoration: _card(),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Word fragments: ${s.fragments.length} of ${s.total}', style: _label),
+          Text('Words found: ${s.fragments.length} of ${s.wordsTotal}', style: _label),
           const SizedBox(height: 4),
           const Text('In the order you found them, not the order of the message.',
               style: TextStyle(color: HuntColors.muted, fontSize: 14)),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (var i = 0; i < s.total; i++)
+            for (var i = 0; i < s.wordsTotal; i++)
               i < s.fragments.length ? _chip(s.fragments[i], lit: true) : _chip('· · ·', lit: false),
           ]),
         ]),
@@ -644,7 +672,7 @@ class _GhostScreenState extends State<GhostScreen> {
           Text('The Ghost Room: restore the message',
               style: HuntFonts.display(fontSize: 19, fontWeight: FontWeight.w700, color: HuntColors.violet)),
           const SizedBox(height: 8),
-          const Text('Tap the 8 words in the order the ghost spoke them. A wrong message costs 10 points.',
+          const Text('Tap the 8 words in the order the ghost spoke them. A wrong message costs 10 gold coins.',
               style: TextStyle(color: HuntColors.parchment, fontSize: 15, height: 1.4)),
           const SizedBox(height: 14),
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -734,13 +762,86 @@ class _GhostScreenState extends State<GhostScreen> {
         const SizedBox(height: 14),
         Wrap(spacing: 8, runSpacing: 8, children: [for (final w in s.fragments) _chip(w, lit: true)]),
         const SizedBox(height: 16),
-        line('Beacons (8)', '+$beacons'),
+        line('Places (${s.total})', '+$beacons'),
         line('Ghost message', '+$finalPts'),
         line('Speed bonus', '+${s.bonus}'),
-        if (s.penalties > 0) line('Wrong scans and decoys', '−${s.penalties}', c: HuntColors.danger),
+        if (s.penalties > 0) line('Wrong words, codes and decoys', '−${s.penalties}', c: HuntColors.danger),
         const Divider(height: 22),
-        line('Round 8 score', '${s.score} / ${s.maxScore}', c: HuntColors.gold),
+        line('Round 8 gold', '${s.score} / ${s.maxScore}', c: HuntColors.gold),
       ]),
     );
   }
+}
+
+/// Seal 1: a ghost light that wanders over the letter grid, over and over.
+/// It runs on the game clock, so it stands still while the hunt is paused.
+class _WanderingLight extends StatefulWidget {
+  const _WanderingLight({super.key, required this.clue});
+  final GhostClue clue;
+
+  @override
+  State<_WanderingLight> createState() => _WanderingLightState();
+}
+
+class _WanderingLightState extends State<_WanderingLight> {
+  static const _beat = 1000; // one light every second
+  static const _lit = 700;
+  static const _rest = 3000; // dark time before it starts again
+
+  final DateTime _from = HuntPause.now();
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final frames = widget.clue.frames;
+    final at = math.max(0, HuntPause.now().difference(_from).inMilliseconds) % (_rest + frames.length * _beat);
+    final resting = at < _rest;
+    final i = resting ? -1 : (at - _rest) ~/ _beat;
+    final on = !resting && (at - _rest) % _beat < _lit ? frames[i] : null;
+    return Column(children: [
+      SizedBox(
+        width: 300,
+        child: GridView.count(
+          crossAxisCount: 5,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 6,
+          crossAxisSpacing: 6,
+          children: [
+            for (var c = 0; c < 25; c++) _cell(widget.clue.grid[c], on != null && on.cell == c ? on : null),
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
+      Text(resting ? 'The light is about to start…' : 'Watch the light',
+          style: const TextStyle(color: HuntColors.muted, fontSize: 15)),
+    ]);
+  }
+
+  Widget _cell(String letter, GhostLight? light) => Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: light?.solid ?? false ? HuntColors.teal : HuntColors.panelHi,
+          borderRadius: BorderRadius.circular(3),
+          border: Border.all(
+              color: light == null ? HuntColors.line : HuntColors.teal, width: light == null ? 1 : 4),
+        ),
+        child: Text(letter,
+            style: HuntFonts.code(
+                fontSize: 22, color: light?.solid ?? false ? HuntColors.cream : HuntColors.parchment)),
+      );
 }

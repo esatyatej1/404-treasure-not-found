@@ -32,14 +32,14 @@ import sqlite3
 import urllib.error
 import urllib.request
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import sequence
+from . import gameclock, sequence
 
 ROUND_NO = 10
 N_GUARDS = 5
@@ -152,7 +152,7 @@ RIDDLES = {
     "FOOTSTEPS": "The more of me you take, the more of me you leave behind.",
     "SILENCE": "Say my name and I am gone.",
 }
-PERSONAS = ["a hissing shadow in the old fort", "a howling storm", "a whispering aghora", "a cold wind through the temple bells", "a black crow on the fort wall"]
+PERSONAS = ["a hissing serpent in the old fort", "a howling storm", "a whispering aghora", "a cold wind through the temple bells", "a black crow on the fort wall"]
 
 SETS = {n: {"set": n, "words": [WORDS[k][n - 1] for k in range(N_GUARDS)]} for n in range(1, 11)}
 
@@ -370,7 +370,7 @@ def guard_reply(k: int, word: str, history: list[dict], text: str, n_msgs: int) 
 
 # ------------------------------------------------------------------ routes
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return gameclock.now()
 
 
 class SayReq(BaseModel):
@@ -613,7 +613,7 @@ def build_router(db: Callable[[], sqlite3.Connection], current_team, require_adm
             if not admin and guess != word:
                 conn.execute("UPDATE guard_levels SET wrong = wrong + 1 WHERE team_code=? AND k=?", (team.code, k))
                 streak = gt["wrong_streak"] + 1
-                msg = f"Wrong password. −{WRONG_PENALTY} points."
+                msg = f"Wrong password. −{WRONG_PENALTY} gold coins."
                 if streak >= LOCK_AFTER_WRONG:
                     conn.execute("UPDATE guard_teams SET locked_until=?, wrong_streak=0 WHERE team_code=?",
                                  ((_now() + timedelta(seconds=LOCK_SECONDS)).isoformat(), team.code))

@@ -6,6 +6,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'pause.dart';
+import 'round_guide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -44,7 +46,7 @@ class _ShadowScreenState extends State<ShadowScreen> {
   bool _busy = false;
 
   ShadowQuestion? _q;
-  DateTime _qStart = DateTime.now();
+  DateTime _qStart = HuntPause.now();
   bool _answered = false;
   String? _chosen;
   ShadowVerdict? _verdict;
@@ -120,6 +122,7 @@ class _ShadowScreenState extends State<ShadowScreen> {
     setState(() => _countdown = 3);
     Timer.periodic(const Duration(milliseconds: 800), (t) {
       if (!mounted) return t.cancel();
+      if (HuntPause.paused) return; // counts on when the organisers resume
       if (_countdown <= 1) {
         t.cancel();
         setState(() => _countdown = 0);
@@ -154,7 +157,7 @@ class _ShadowScreenState extends State<ShadowScreen> {
   void _show(ShadowQuestion q) {
     setState(() {
       _q = q;
-      _qStart = DateTime.now().subtract(Duration(milliseconds: q.windowMs - q.remainingMs));
+      _qStart = HuntPause.now().subtract(Duration(milliseconds: q.windowMs - q.remainingMs));
       _answered = false;
       _chosen = null;
       _verdict = null;
@@ -171,7 +174,7 @@ class _ShadowScreenState extends State<ShadowScreen> {
     });
   }
 
-  int get _elapsedMs => DateTime.now().difference(_qStart).inMilliseconds;
+  int get _elapsedMs => HuntPause.now().difference(_qStart).inMilliseconds;
 
   void _onTick() {
     if (!mounted) return;
@@ -207,6 +210,11 @@ class _ShadowScreenState extends State<ShadowScreen> {
         _verdict = v;
         _s = v.state;
       });
+    } on GamePausedException {
+      // Not out of time after all: the same question goes on after the pause.
+      await HuntPause.whenRunning();
+      if (mounted) setState(() => _answered = false);
+      return;
     } on ApiException catch (e) {
       setState(() => _error = e.message);
       await _load();
@@ -299,7 +307,7 @@ class _ShadowScreenState extends State<ShadowScreen> {
               icon: Icons.format_list_numbered_rounded,
               text: '${((_q?.idx ?? s.current) + 1).clamp(1, s.total)} of ${s.total}',
               color: HuntColors.parchment),
-        if (s.started) HuntPill(icon: Icons.stars_rounded, text: '${s.score} pts', color: HuntColors.gold),
+        if (s.started) HuntPill.gold(s.score),
       ];
 
   Widget _header(ShadowState? s) => RoundTopBar(
@@ -372,15 +380,6 @@ class _ShadowScreenState extends State<ShadowScreen> {
   Widget _intro(ShadowState s) {
     final live = s.roundStatus == 'live';
     final closed = s.roundStatus == 'closed';
-    Widget rule(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 19, color: HuntColors.teal),
-            const SizedBox(width: 12),
-            Expanded(child: Text(t, style: const TextStyle(color: HuntColors.parchment, fontSize: 15.5, height: 1.4))),
-          ]),
-        );
-    String secs(int t) => s.tiers.length >= t ? '${s.tiers[t - 1].windowMs ~/ 1000}' : '?';
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(24),
@@ -406,19 +405,7 @@ class _ShadowScreenState extends State<ShadowScreen> {
           ),
         ]),
         const SizedBox(height: 20),
-        rule(Icons.view_in_ar_rounded,
-            '${s.total} puzzles about solids made of blocks. Drag a solid to turn it and tilt it, then answer one question about it.'),
-        rule(Icons.layers_outlined,
-            'Gravity rules: every block sits on the floor or on another block. Nothing floats, so you can always work out the hidden ones.'),
-        rule(Icons.flag_outlined,
-            'The floor is marked FRONT and R (the right side). Top shadows are drawn with the FRONT edge at the bottom.'),
-        rule(Icons.stacked_bar_chart_rounded,
-            'Three tiers of four. Tier 1: ${secs(1)} s a puzzle. Tier 2: ${secs(2)} s. Tier 3: ${secs(3)} s, with cube nets, two shadows at once and mirror-image traps.'),
-        rule(Icons.timer_outlined,
-            'One try per puzzle. The server keeps the clock: leaving or reloading does not stop it. You get a break before each tier.'),
-        rule(Icons.stars_rounded,
-            '10 points for each right answer, plus a speed bonus that grows each tier. Up to ${s.maxScore} points in all.'),
-        rule(Icons.keyboard_rounded, 'On a laptop, keys A to D (or 1 to 4) pick an answer.'),
+        const RoundRules(6),
         const SizedBox(height: 14),
         if (!live)
           Container(
@@ -509,7 +496,7 @@ class _ShadowScreenState extends State<ShadowScreen> {
           Text(_tierLines[tier] ?? '',
               textAlign: TextAlign.center, style: const TextStyle(color: HuntColors.parchment, fontSize: 16, height: 1.45)),
           const SizedBox(height: 6),
-          Text('${t.windowMs ~/ 1000} seconds a puzzle, up to ${10 + t.speedMax} points each',
+          Text('${t.windowMs ~/ 1000} seconds a puzzle, up to ${10 + t.speedMax} gold coins each',
               textAlign: TextAlign.center,
               style: const TextStyle(color: HuntColors.gold, fontSize: 15, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
@@ -796,7 +783,7 @@ class _ShadowScreenState extends State<ShadowScreen> {
               : null)
           : Text(
               v.correct
-                  ? 'Correct, +${v.points} points'
+                  ? 'Correct, +${v.points} gold coins'
                   : v.late || _chosen == null
                       ? 'Time is up. The answer was ${v.answer}.'
                       : 'Not this time. The answer was ${v.answer}.',
@@ -818,7 +805,7 @@ class _ShadowScreenState extends State<ShadowScreen> {
         Text('Round 6 complete',
             style: HuntFonts.display(fontSize: 26, fontWeight: FontWeight.w800, color: HuntColors.goldLight)),
         const SizedBox(height: 6),
-        Text('${s.score} of ${s.maxScore} points, ${s.correct} of ${s.total} right',
+        Text('${s.score} of ${s.maxScore} gold coins, ${s.correct} of ${s.total} right',
             style: const TextStyle(color: HuntColors.parchment, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 18),
         Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
@@ -838,7 +825,7 @@ class _ShadowScreenState extends State<ShadowScreen> {
             ),
         ]),
         const SizedBox(height: 14),
-        const Text('Your score is on the leaderboard.',
+        const Text('Your gold is on the leaderboard.',
             textAlign: TextAlign.center, style: TextStyle(color: HuntColors.parchment, height: 1.4)),
       ]),
     );

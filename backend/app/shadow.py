@@ -33,16 +33,15 @@ from __future__ import annotations
 import random
 import secrets
 import sqlite3
-import time
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import sequence
+from . import gameclock, sequence
 
 ROUND_NO = 6
 N_SETS = 10
@@ -58,7 +57,7 @@ CUBE_COLOURS = {"Red": "#E24B4A", "Blue": "#378ADD", "Green": "#4FA52B",
 
 def _clock() -> float:
     """Steady clock (see rapid.py): never jumps with the WSL wall clock."""
-    return time.monotonic()
+    return gameclock.mono()
 
 
 def _elapsed_ms(issued: float, now: float) -> int:
@@ -67,7 +66,7 @@ def _elapsed_ms(issued: float, now: float) -> int:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return gameclock.now()
 
 
 # ================================================================ solids
@@ -811,14 +810,14 @@ th{color:#8a93a8;font-weight:600;font-size:12px;letter-spacing:1px;text-transfor
 .err{color:#e5675b;margin-top:10px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .keys span{display:inline-block;margin:0 10px 6px 0;padding:4px 10px;border-radius:8px;background:#151c2c;border:1px solid #2a3348}
 </style>
-<h1>Shadow Lab - Round 6 console</h1><p>Open the round, watch each team's puzzle count and score, and reset a team if needed.</p>
+<h1>Shadow Lab - Round 6 console</h1><p>Open the round, watch each team's puzzle count and gold, and reset a team if needed.</p>
 <div class=row><input id=key type=password placeholder="Organiser key" size=26>
 <button class=go onclick="save()">Connect</button>
 <span id=st class=pill>unknown</span>
 <button onclick="setRound('live')">Open round 6</button><button onclick="setRound('closed')">Close round 6</button>
 <span id=free style="color:#8a93a8"></span></div>
 <div id=err class=err></div>
-<table><thead><tr><th>Team</th><th>Code</th><th>Set</th><th>Progress</th><th>Right</th><th>Score</th><th></th></tr></thead><tbody id=rows></tbody></table>
+<table><thead><tr><th>Team</th><th>Code</th><th>Set</th><th>Progress</th><th>Right</th><th>Gold</th><th></th></tr></thead><tbody id=rows></tbody></table>
 <h2>Answer key</h2><div class=row><select id=set onchange="keys()"></select></div><div id=keys class=keys style="margin-top:12px"></div>
 <script>
 const $=id=>document.getElementById(id);

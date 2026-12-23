@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'pause.dart';
+import 'round_guide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -87,7 +89,7 @@ Widget keysCardFrame(Map<String, dynamic> c, Widget body, {String? owner}) {
 
 class _KeysScreenState extends State<KeysScreen> {
   KeysState? _s;
-  DateTime _fetchedAt = DateTime.now();
+  DateTime _fetchedAt = HuntPause.now();
   String? _loadError;
   String? _message;
   bool _messageGood = false;
@@ -144,7 +146,7 @@ class _KeysScreenState extends State<KeysScreen> {
     if (!mounted) return;
     setState(() {
       if (s.stage != _shownStage) {
-        if (_shownStage > 0 && s.stage > _shownStage && s.started) _rotatedAt = DateTime.now();
+        if (_shownStage > 0 && s.stage > _shownStage && s.started) _rotatedAt = HuntPause.now();
         _shownStage = s.stage;
         _word.clear();
         _cut.clear();
@@ -155,7 +157,7 @@ class _KeysScreenState extends State<KeysScreen> {
         _inputError = null;
       }
       _s = s;
-      _fetchedAt = DateTime.now();
+      _fetchedAt = HuntPause.now();
     });
   }
 
@@ -226,7 +228,7 @@ class _KeysScreenState extends State<KeysScreen> {
     }
     await _run(() async {
       final r = await widget.api.keysAnswer(text);
-      _message = r.ok ? '${r.message}  +${r.points} pts' : r.message;
+      _message = r.ok ? '${r.message}  +${r.points} gold' : r.message;
       _messageGood = r.ok;
       _apply(r.state);
     });
@@ -237,13 +239,13 @@ class _KeysScreenState extends State<KeysScreen> {
     final s = _s;
     if (s == null) return 0;
     if (s.finished || !s.started) return s.elapsedSeconds;
-    return s.elapsedSeconds + DateTime.now().difference(_fetchedAt).inSeconds;
+    return s.elapsedSeconds + HuntPause.now().difference(_fetchedAt).inSeconds;
   }
 
   int get _lockLeft {
     final s = _s;
     if (s == null) return 0;
-    return math.max(0, s.lockSeconds - DateTime.now().difference(_fetchedAt).inSeconds);
+    return math.max(0, s.lockSeconds - HuntPause.now().difference(_fetchedAt).inSeconds);
   }
 
   static String _mmss(num secs) {
@@ -273,7 +275,7 @@ class _KeysScreenState extends State<KeysScreen> {
                   trailing: [
                     if (s != null && s.started) HuntPill(icon: Icons.timer_outlined, text: _mmss(_elapsed), color: HuntColors.parchment),
                     if (s != null && s.started) const SizedBox(width: 8),
-                    if (s != null && s.started) HuntPill(icon: Icons.stars_rounded, text: '${s.score} pts', color: HuntColors.gold),
+                    if (s != null && s.started) HuntPill.gold(s.score),
                   ],
                 ),
                 Expanded(
@@ -438,14 +440,6 @@ class _KeysScreenState extends State<KeysScreen> {
     final live = s.roundStatus == 'live';
     final closed = s.roundStatus == 'closed';
     final joined = s.seats.where((e) => e.joined).length;
-    Widget rule(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 19, color: HuntColors.teal),
-            const SizedBox(width: 12),
-            Expanded(child: Text(t, style: const TextStyle(color: HuntColors.parchment, fontSize: 15, height: 1.4))),
-          ]),
-        );
     return [
       Container(
         margin: const EdgeInsets.only(top: 12),
@@ -457,15 +451,7 @@ class _KeysScreenState extends State<KeysScreen> {
           const Text('One puzzle, split across four phones and this laptop. Nobody can solve it alone.',
               style: TextStyle(color: HuntColors.muted, fontSize: 16, fontStyle: FontStyle.italic)),
           const SizedBox(height: 20),
-          rule(Icons.qr_code_scanner_rounded,
-              'Four team members each scan one QR code below with their own phone camera. No login needed on the phones.'),
-          rule(Icons.visibility_off_rounded,
-              'Each phone shows only its own card: a map, a legend, a rule sheet. Read yours out loud. Do not pass phones around.'),
-          rule(Icons.laptop_rounded, 'The fifth member stays at this laptop. Answers are typed here, nowhere else.'),
-          rule(Icons.autorenew_rounded, '5 stages. After each one the phones\' cards rotate, so everyone plays every part.'),
-          rule(Icons.key_rounded, 'Every stage cleared earns a Key fragment. Your keys carry into Round 10, the final.'),
-          rule(Icons.stars_rounded,
-              'Up to 60 points a stage. A wrong answer costs 5, a hint costs 15. Finish in 15 minutes for +100 bonus (fades to 0 at 40).'),
+          const RoundRules(9),
         ]),
       ),
       const SizedBox(height: 14),
@@ -515,7 +501,7 @@ class _KeysScreenState extends State<KeysScreen> {
 
   // ------------------------------------------------------------ playing
   List<Widget> _playing(KeysState s) {
-    final rotated = _rotatedAt != null && DateTime.now().difference(_rotatedAt!).inSeconds < 8;
+    final rotated = _rotatedAt != null && HuntPause.now().difference(_rotatedAt!).inSeconds < 8;
     final input = s.cards.where((c) => c['phone'] == 0).toList();
     final others = s.cards.where((c) => c['phone'] != 0).toList();
     return [
@@ -639,7 +625,7 @@ class _KeysScreenState extends State<KeysScreen> {
             OutlinedButton(
               onPressed: _busy ? null : () => _run(() async => _apply(await widget.api.keysHint())),
               style: OutlinedButton.styleFrom(foregroundColor: HuntColors.gold, side: const BorderSide(color: HuntColors.gold)),
-              child: Text('Hint (−${s.hintCost} pts)'),
+              child: Text('Hint (−${s.hintCost} gold)'),
             ),
         ]),
       );
@@ -811,18 +797,18 @@ class _KeysScreenState extends State<KeysScreen> {
           const SizedBox(height: 10),
           Text('All five keys', style: HuntFonts.display(fontSize: 26, fontWeight: FontWeight.w800, color: HuntColors.parchment)),
           const SizedBox(height: 6),
-          Text('${s.score} of ${s.maxScore} points in ${_mmss(s.elapsedSeconds)}',
+          Text('${s.score} of ${s.maxScore} gold coins in ${_mmss(s.elapsedSeconds)}',
               style: HuntFonts.body(color: HuntColors.gold, fontSize: 18, fontWeight: FontWeight.w700)),
           const SizedBox(height: 18),
           for (final st in s.stages)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Text('Key ${st.k}, ${st.name}:  ${st.points} pts',
+              child: Text('Key ${st.k}, ${st.name}:  ${st.points} gold',
                   textAlign: TextAlign.center, style: HuntFonts.body(color: HuntColors.muted, fontSize: 16)),
             ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Text('Speed bonus:  ${s.bonus} pts', style: HuntFonts.body(color: HuntColors.muted, fontSize: 16)),
+            child: Text('Speed bonus:  ${s.bonus} gold', style: HuntFonts.body(color: HuntColors.muted, fontSize: 16)),
           ),
           const SizedBox(height: 14),
           const Text('Your five Key fragments carry into Round 10. Wait for the organisers to open the final.',

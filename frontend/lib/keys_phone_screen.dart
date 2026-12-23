@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'keys_screen.dart';
+import 'pause.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -45,11 +46,18 @@ class _KeysPhoneScreenState extends State<KeysPhoneScreen> {
       if (!mounted) return;
       setState(() {
         final stage = d['stage'] as int;
-        if (_shownStage > 0 && stage > _shownStage) _rotatedAt = DateTime.now();
+        if (_shownStage > 0 && stage > _shownStage) _rotatedAt = HuntPause.now();
         _shownStage = stage;
         _d = d;
         _error = null;
       });
+    } on TerminatedException catch (e) {
+      if (mounted) {
+        setState(() {
+          _d = null; // the card goes too
+          _error = '${e.message}.';
+        });
+      }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -147,7 +155,7 @@ class _KeysPhoneScreenState extends State<KeysPhoneScreen> {
         _note(Icons.emoji_events_rounded, 'All five keys earned. Great teamwork! Your keys carry into Trial ${roman(10)}.', color: HuntColors.forest),
       ];
     }
-    final rotated = _rotatedAt != null && DateTime.now().difference(_rotatedAt!).inSeconds < 10;
+    final rotated = _rotatedAt != null && HuntPause.now().difference(_rotatedAt!).inSeconds < 10;
     final card = d['card'] as Map<String, dynamic>?;
     return [
       keysTrack(keys, stage),

@@ -14,7 +14,7 @@ import re
 import secrets
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable
@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import sequence
+from . import gameclock, sequence, termination
 
 ROUND_NO = 1
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "whisper"
@@ -40,7 +40,7 @@ BONUS_ZERO_SECONDS = 30 * 60    # no bonus after 30 min
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return gameclock.now()
 
 
 def _norm(s: str) -> str:
@@ -152,6 +152,8 @@ def build_router(
             row = conn.execute("SELECT team_code FROM sessions WHERE token = ?", (token,)).fetchone()
         if not row:
             raise HTTPException(401, "Session expired, please log in again")
+        with closing(db()) as conn:
+            termination.refuse(conn, row["team_code"])
         return row["team_code"]
 
     def _sync_round(conn: sqlite3.Connection, code: str) -> None:
@@ -446,7 +448,7 @@ th{color:#8a93a8;font-weight:600;font-size:12px;letter-spacing:1px;text-transfor
 <button onclick="setRound('live')">Open round 1</button><button onclick="setRound('closed')">Close round 1</button>
 <span id=free style="color:#8a93a8"></span></div>
 <div id=err class=err></div>
-<table><thead><tr><th>Team</th><th>Code</th><th>Set</th><th>Progress</th><th>Score</th><th>Wrong</th><th>Hints</th><th></th></tr></thead><tbody id=rows></tbody></table>
+<table><thead><tr><th>Team</th><th>Code</th><th>Set</th><th>Progress</th><th>Gold</th><th>Wrong</th><th>Hints</th><th></th></tr></thead><tbody id=rows></tbody></table>
 <script>
 const $=id=>document.getElementById(id);
 let key=localStorage.getItem('wc_key')||'';$('key').value=key;

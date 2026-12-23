@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ship Race samples</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=EB+Garamond:ital,wght@0,500;0,700;1,500&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#33261a;--soft:#6d5a40;--paper:#f3e9cf;--line:#b9a57c;--red:#7f2f22;--green:#3d6833;--blue:#28566a;--gold:#96690f}
+*{box-sizing:border-box;margin:0}
+body{background:#2a2018;height:100vh;overflow:hidden;font-family:'EB Garamond',Georgia,serif;color:var(--ink);font-variant-numeric:lining-nums tabular-nums}
+nav{height:48px;display:flex;gap:6px;align-items:center;justify-content:center}
+nav button{font:500 17px 'EB Garamond',Georgia,serif;color:#e6d8b8;background:none;border:1px solid #6b583e;padding:5px 16px;border-radius:4px;cursor:pointer}
+nav button.on{background:#e6d8b8;color:#2a2018}
+nav button:focus-visible{outline:2px solid #fff}
+#stage{position:absolute;left:50%;top:48px;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;
+ background:radial-gradient(ellipse at 50% 45%,#efe3c4 35%,#cdb98d 85%,#b39c6e)}
+#stage>svg.bg{position:absolute;inset:0}
+header{position:absolute;left:50px;right:50px;top:28px;height:90px;display:flex;align-items:center;gap:28px}
+h1{font:800 56px Cinzel,serif;white-space:nowrap}h1 s{color:var(--red);text-decoration-thickness:5px}
+header i{font-size:34px;color:var(--soft);flex:1}
+.live{background:var(--red);color:#f7ecd2;font-size:28px;padding:10px 24px;border-radius:4px}
+#clock{font-size:50px;font-weight:700}
+.view{position:absolute;left:50px;width:1820px;top:136px;height:830px}
+footer{position:absolute;left:50px;right:50px;bottom:24px;height:66px;background:var(--paper);border:2px solid #7a6137;display:flex;align-items:center;font-size:32px;overflow:hidden}
+footer b{background:var(--red);color:#f7ecd2;height:100%;padding:0 28px;display:flex;align-items:center;font-weight:500}
+#news{padding-left:28px;animation:in .6s}@keyframes in{from{transform:translateY(30px);opacity:0}}
+.panel{background:var(--paper);border:2px solid #7a6137;box-shadow:0 6px 18px #4a361a55}
+.row{position:absolute;left:0;right:0;transition:top .9s cubic-bezier(.3,.9,.3,1);display:flex;align-items:center}
+.nm{font-family:Cinzel,serif;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g{font-weight:700;color:var(--gold);white-space:nowrap}
+.g:before{content:'';display:inline-block;width:.62em;height:.62em;border-radius:50%;margin-right:.22em;background:radial-gradient(circle at 35% 30%,#ffe79a,#d9a325 60%,#8e6210);box-shadow:inset 0 0 0 .05em #8e6210}
+.md{border-radius:50%;display:grid;place-items:center;font-weight:700;border:2px solid var(--ink);flex:none;background:var(--paper)}
+.m1{background:#d8a92f;border-color:#80590c}.m2{background:#b9bfc2;border-color:#666f74}.m3{background:#c58055;border-color:#6f3a1b}
+.flash{animation:fl 1.6s}@keyframes fl{0%{background-color:#e8c75d}}
+.sm{color:var(--soft);font-size:22px}
+/* A */
+.a .hd{position:absolute;top:0;left:0;right:0;height:86px;border-bottom:3px solid var(--ink)}
+.a .row{height:74px;border-bottom:1px solid var(--line)}
+.a .c{position:absolute;width:98px;text-align:center;font-size:32px;font-weight:700;color:var(--green);height:56px;line-height:56px}
+.a .hd .c{font-size:19px;line-height:21px;font-weight:500;color:var(--ink);top:9px;height:auto}.a .hd .c b{font-size:23px;line-height:25px;display:block}
+.a .c.best{background:#e9cf7c;color:#61430a}
+.a .c.now{border:2px solid var(--blue);color:var(--blue);font-size:23px;line-height:52px;width:92px;margin-left:3px}
+.a .c.no{color:#c3b38f}
+/* B */
+.b .row{height:75px}.b .sea{position:absolute;left:400px;width:1130px;height:75px;border-bottom:1px solid #9db0a8}
+.b .ship{position:absolute;top:4px;width:70px;height:66px;margin-left:-35px;transition:left 1.4s}
+.b .ship svg{animation:bob 3.2s ease-in-out infinite;transform-origin:50% 90%}@keyframes bob{50%{transform:rotate(4deg) translateY(2px)}}
+.b .wake{position:absolute;left:0;top:59px;height:5px;border-radius:3px;transition:width 1.4s;opacity:.75}
+.b .ship,.ship{position:absolute;transition:left 1.4s,top 1.4s}.ship svg{display:block;animation:bob 3.2s ease-in-out infinite;transform-origin:50% 90%}
+.wake{position:absolute;height:5px;border-radius:3px;transition:width 1.4s,top .9s;opacity:.75}
+.sea2{background:#c6d8d0;overflow:hidden}.wv{position:absolute;inset:0 -120px 0 0;animation:drift 9s linear infinite;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='52' fill='none' stroke='%237fa39d' stroke-opacity='.5' stroke-width='2'%3E%3Cpath d='M8 16q10-9 20 0t20 0M68 42q10-9 20 0t20 0'/%3E%3C/svg%3E")}
+@keyframes drift{to{transform:translateX(-120px)}}
+.tag{position:absolute;transform:translateX(-50%);font-weight:700;color:#29501f}.buoy{position:absolute;width:14px;height:14px;margin-left:-7px;border-radius:50%;border:2px solid #f3e9cf}
+.plate{position:absolute;display:flex;gap:16px;align-items:center;height:48px;padding:0 14px;border:2px solid;border-radius:4px;white-space:nowrap;transition:left 1.4s,top .9s;box-shadow:0 3px 7px #0003}
+.col{position:absolute;top:650px;width:151px;height:176px;padding:8px 4px 0;text-align:center;border-left:1px solid var(--line);transition:left .9s}.col .md{margin:auto}
+/* C */
+.c3 .post{position:absolute;width:376px;padding:26px 28px;text-align:center;transition:left .9s,top .9s,height .9s;display:flex;flex-direction:column;align-items:center}
+.bars{display:flex;gap:6px;align-items:flex-end;height:120px;width:100%;border-bottom:2px solid var(--ink)}
+.bars i{flex:1;background:var(--green);min-height:3px}.bars i.p{background:repeating-linear-gradient(45deg,var(--blue) 0 4px,#8fb0b8 4px 8px)}.bars i.z{background:var(--line)}
+.c3 .row{height:109px;padding:0 24px;gap:20px}
+.trk{height:9px;background:#d8c8a0;border-radius:5px;overflow:hidden}.trk i{display:block;height:100%;background:var(--green);transition:width 1s}
+/* D */
+.d .pin{position:absolute;transition:left 1.4s,top 1.4s;height:36px;display:flex;align-items:center;gap:7px;color:#fff;font-weight:700;font-size:21px;padding:0 12px 0 5px;border-radius:18px;white-space:nowrap;box-shadow:0 3px 6px #0005}
+.d .pin span{background:#fff;border-radius:50%;width:27px;height:27px;display:grid;place-items:center;font-size:19px}
+.d .row{height:82px;padding:0 20px;gap:14px;border-bottom:1px solid var(--line)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<nav></nav>
+<div id="stage">
+<svg class="bg" width="1920" height="1080" fill="none" stroke="#8d7346" stroke-opacity=".22" stroke-width="2"><path d="M700-20c-60 120 90 190 190 170s200-60 170-180M640-20c-90 170 120 260 260 230s260-90 220-240M-20 780c130-60 260 20 250 130s-90 160-120 190M-20 700c190-90 350 30 340 190s-90 160-120 200M1940 380c-120 0-190 90-170 200s90 130 190 130M1940 300c-190 0-280 130-250 290s130 200 260 200"/><path d="M1080 130Q1400-10 1900 260" stroke-dasharray="14 12"/></svg>
+<header><h1><s>404</s> : Treasure Not Found</h1><i>Live leaderboard</i><div class="live">2 rounds live</div><div id="clock"></div></header>
+<div class="view" id="v"></div>
+<footer><b>Ship's log</b><div id="news">Sample data. The scores below move by themselves.</div></footer>
+</div>
+<script>
+const R=['Whisper Chain','Hidden Clue Images','Code Breaker','Shifting Maze','Rapid Fire Gauntlet','Shadow Lab','Black Market','Ghost Signal','Five Keys','The Guardian'],
+STEP=[5,3,4,3,10,12,10,9,5,4],COL=['#7f2f22','#28566a','#6b4a86','#3d6833','#a3581c','#1f6f68','#8a3a63','#4b5563','#7a6212','#3f4f8f'],
+T=[['Pixel Pirates',[592,416,498,530,254,142,450,380,372,456],0,0,9017],['Code Crusaders',[580,405,489,532,260,151,545,393],4,175,8175,5],['Test Team 1',[598,414,500,395,146,87],5,980,1944],['Clue Hunters',[540,400,453,532,165,113,410],5,115,7257,4],['Map Mavericks',[570,393,474,537,200],8,70,5196,6],['Lost Compass',[547,369,453],2,64,4211,6],['Treasure Titans',[565],2,120,1332,3],['Test Team 2',[],0,0,0],['Test Team 3',[],0,0,0],['Test Team 4',[],0,0,0]]
+.map((t,i)=>({n:t[0],r:t[1],s:t[2],b:t[3],t:t[4],set:t[5],i,col:COL[i]}));
+const V=document.getElementById('v'),$=q=>document.querySelector(q),N=['1. Race with Scores','2. Open Sea','3. Leaders Up Front','4. Race to Shore'];
+let cur=0,els={},rank=[];
+const gold=t=>t.r.reduce((a,b)=>a+b,0)+t.b, done=t=>t.r.length, live=t=>t.t&&done(t)<10, prog=t=>done(t)+(live(t)?t.s/STEP[done(t)]:0),
+tm=t=>{if(!t.t)return'–';let s=t.t,h=s/3600|0,m=(s/60|0)%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0')},
+md=(k,z)=>`<div class="md m${k}" style="width:${z}px;height:${z}px;font-size:${z*.55}px">${k}</div>`,
+now=t=>done(t)>9?'Treasure found':t.t?`${R[done(t)]}, ${t.s} of ${STEP[done(t)]}`:'Waiting to start';
+function E(k,cls,html,css,p){let e=els[k];if(!e){e=els[k]=document.createElement('div');(p||V).append(e)}if(e.className.replace(' flash','')!==cls)e.className=cls;if(html!=null&&e._h!==html){e.innerHTML=html;e._h=html}Object.assign(e.style,css||{});return e}
+const ship=(c,k)=>`<svg viewBox="0 0 70 66" width="70" height="66"><path d="M34 4v44" stroke="#33261a" stroke-width="3"/><path d="M37 7q24 14 20 34H37z" fill="${c}"/><path d="M31 12Q14 26 13 41h18z" fill="${c}" opacity=".75"/><path d="M8 46h56q-5 15-14 15H20Q11 61 8 46z" fill="#5a3d20"/><text x="46" y="35" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">${k}</text></svg>`;
+const ship2=(c,k,z)=>`<svg viewBox="0 0 100 90" width="${z}" height="${z*.9}"><g stroke="#33261a" stroke-width="2" stroke-linejoin="round"><path d="M40 2v60M68 14v48M88 60l12-10" fill="none" stroke-width="3"/><path d="M40 2l-17 5 17 5z" fill="${c}"/><path d="M24 15h32q9 19 0 38H24q8-19 0-38z" fill="${c}"/><path d="M61 23h19q8 15 0 30H61q6-15 0-30z" fill="#f3e9cf"/><path d="M64 33h19v8H64z" fill="${c}" stroke="none"/><path d="M6 50h20v9l66-1q-5 25-21 26H27Q11 80 6 50z" fill="#6b4726"/><path d="M12 66h75" stroke="#d9a325"/></g><g fill="#f0c75a"><circle cx="35" cy="74" r="3"/><circle cx="50" cy="74" r="3"/><circle cx="65" cy="74" r="3"/></g><text x="43" y="43" text-anchor="middle" font-size="25" font-weight="700" fill="#fff">${k}</text></svg>`,
+two=r=>{let q=r.split(' ');return[q[0],q.slice(1).join(' ')]},
+isle=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><ellipse cx="0" cy="34" rx="92" ry="24" fill="#e6cf95" stroke="#8d7346" stroke-width="3"/><path d="M-60 28q30-34 62-20t58 22z" fill="#7f9560"/><path d="M-18 14q-4-40 10-66" stroke="#5a3d20" stroke-width="8" fill="none"/><path d="M-8-52q-34-20-48 8 26-12 48-8zm0 0q30-26 50 2-26-10-50-2zm0 0q-24 4-26 34 10-22 26-34zm0 0q26 4 26 34-8-22-26-34z" fill="#3d6833"/><path d="M14 14h46v24H14z" fill="#6b4726" stroke="#33261a" stroke-width="3"/><path d="M14 14q0-16 23-16t23 16z" fill="#d9a325" stroke="#33261a" stroke-width="3"/><path d="M33 12h8v10h-8z" fill="#f0c75a"/></g>`,
+heads=(x0,w,h)=>R.map((r,i)=>{let q=two(r),X=x0+(i+.5)*w;return`<text x="${X}" y="25" font-size="24" font-weight="700">${i+1}</text><text x="${X}" y="46">${q[0]}</text><text x="${X}" y="65">${q[1]}</text><path d="M${x0+(i+1)*w} 76V${h}" stroke="#5f8583" stroke-dasharray="6 8"/>`}).join(''),
+goldBox=(t,z)=>`<div class="g" style="font-size:${z}px;line-height:1">${gold(t)}</div><div class="sm" style="font-size:20px;line-height:20px" data-t="${t.i}">${tm(t)}</div>`;
+/* shared lane layout: H = lane heights */
+function lanes(o,H,SZ,scores){E('p','panel b','',{position:'absolute',inset:'0'});let p=els.p,w=1130;
+ E('sea','sea2',`<div class="wv"></div><svg width="1240" height="826" font-size="19" text-anchor="middle" fill="#33261a" style="position:relative">${heads(40,113,826)}</svg>`,{position:'absolute',left:'350px',top:0,width:'1240px',height:'826px'},p);
+ let y=76;o.forEach((t,j)=>{let h=H(j),z=SZ(j),X=40+prog(t)*113,big=h>90,e=E('r'+t.i,'row',null,{top:y+'px',height:h+'px'},p);y+=h;
+ E('n'+t.i,'',`${md(t.k,big?66:h>60?48:40)}<div><div class="nm" style="font-size:${big?30:h>60?25:23}px;width:270px">${t.n}</div><div class="sm" style="font-size:${big?23:19}px;line-height:${big?28:19}px">${now(t)}</div></div>`,{display:'flex',gap:'12px',alignItems:'center',paddingLeft:'16px'},e);
+ let s=E('s'+t.i,'',null,{position:'absolute',left:'350px',width:'1240px',height:h+'px',borderBottom:'1px solid #8fa9a2'},e);
+ E('w'+t.i,'wake','',{left:'40px',top:h-(big?20:13)+'px',width:prog(t)*113+'px',background:t.col},s);
+ E('q'+t.i,'',scores(j)?t.r.map((v,i)=>`<span class="tag" style="left:${40+i*113+(big?28:48)}px;top:${h/2-(big?14:20)}px;font-size:${big?28:24}px">${v}</span><span class="buoy" style="left:${40+(i+1)*113}px;top:${h-(big?25:18)}px;background:${t.col}"></span>`).join(''):'',{},s);
+ E('b'+t.i,'ship',ship2(t.col,t.k,z),{left:X+'px',width:z+'px',marginLeft:-z/2+'px',height:'auto',top:h-z*.9-3+'px'},s);
+ E('g'+t.i,'',goldBox(t,big?58:h>60?44:36),{marginLeft:'auto',paddingRight:'20px',textAlign:'right'},e);if(h<60)els['g'+t.i].lastChild.style.display='none'})}
+const D=[
+o=>lanes(o,()=>75,()=>76,()=>1),
+o=>{E('p','panel sea2',`<div class="wv"></div><svg width="1816" height="826" font-size="20" text-anchor="middle" fill="#33261a" style="position:absolute;left:0;top:0"><rect width="1816" height="76" fill="#f3e9cf"/>${heads(90,148,826)}${isle(1695,420,1.15)}<text x="1695" y="515" font-size="28" font-weight="700">The Treasure</text></svg>`,{position:'absolute',inset:'0'});let p=els.p;
+ o.forEach((t,j)=>{let x=90+prog(t)*148,y=80+j*74,L=x>440;
+ E('w'+t.i,'wake','',{left:'0px',top:y+62+'px',width:x+'px',background:`linear-gradient(90deg,transparent,${t.col})`,height:'7px'},p);
+ E('b'+t.i,'ship',ship2(t.col,t.k,82),{left:x+'px',top:y-4+'px',width:'82px',marginLeft:'-41px',height:'auto'},p);
+ E('r'+t.i,'plate',`<span class="nm" style="font-size:24px">${t.n}</span><span class="g" style="font-size:33px">${gold(t)}</span>`,{left:x+(L?-54:54)+'px',top:y+8+'px',transform:L?'translateX(-100%)':'none',borderColor:t.col,backgroundColor:t.k==1?'#f0d582':'#f3e9cf'},p)})},
+o=>lanes(o,j=>j<3?128:52,j=>j<3?124:54,j=>j<3),
+o=>{E('p','panel','',{position:'absolute',inset:'0'});let p=els.p,Y=q=>636-q*50,X=j=>300+j*151;
+ E('sea','sea2',`<div class="wv"></div><svg width="1516" height="650" style="position:absolute;left:0;top:0">${R.map((_,i)=>`<path d="M0 ${Y(i+1)+4}H1516" stroke="#5f8583" stroke-dasharray="6 8"/>`).join('')}<path d="M0 0H1516V62Q1420 88 1300 66T1050 72T800 62T540 76T280 64T0 74z" fill="#e6cf95" stroke="#8d7346" stroke-width="3"/>${isle(90,42,.5)}${isle(1430,42,.5)}<text x="758" y="46" text-anchor="middle" font-size="34" font-weight="700" fill="#33261a">Treasure Shore</text></svg>`,{position:'absolute',left:'300px',top:0,width:'1516px',height:'650px'},p);
+ E('ax','',R.map((r,i)=>`<div style="position:absolute;right:16px;top:${Y(i+1)+8}px;font-size:25px;line-height:36px;white-space:nowrap">${r} <b style="display:inline-block;width:34px;text-align:right">${i+1}</b></div>`).join(''),{position:'absolute',left:0,top:0,width:'300px',height:'650px'},p);
+ o.forEach((t,j)=>{let y=Y(prog(t));
+ E('w'+t.i,'','',{position:'absolute',left:X(j)+72+'px',top:y+'px',width:'7px',height:650-y+'px',background:`linear-gradient(${t.col},transparent)`,transition:'all 1.4s'},p);
+ E('b'+t.i,'ship',ship2(t.col,t.k,100),{left:X(j)+75+'px',top:Math.max(y-72,40)+'px',width:'100px',marginLeft:'-50px',height:'auto'},p);
+ E('r'+t.i,'col',`${md(t.k,42)}<div class="nm" style="font-size:20px;line-height:23px;white-space:normal;height:46px;margin:5px 0">${t.n}</div><div class="g" style="font-size:36px;line-height:36px">${gold(t)}</div><div class="sm" style="line-height:22px" data-t="${t.i}">${tm(t)}</div>`,{left:X(j)+'px',backgroundColor:t.k==1?'#eedb9f':'transparent'},p)})}
+];
+function draw(){let o=[...T].sort((a,b)=>gold(b)-gold(a)||a.i-b.i);o.forEach((t,j)=>t.k=j&&gold(t)==gold(o[j-1])?o[j-1].k:j+1);D[cur](o)}
+function show(i){cur=i;V.innerHTML='';V.className='view';els={};document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('on',j==i));draw()}
+function say(s){let n=$('#news').cloneNode();n.textContent=s;$('#news').replaceWith(n)}
+N.forEach((n,i)=>{let b=document.createElement('button');b.textContent=n;b.onclick=()=>show(i);$('nav').append(b)});
+onkeydown=e=>{if(e.key>0&&e.key<5)show(e.key-1)};
+function fit(){let s=Math.min(innerWidth/1920,(innerHeight-48)/1080),e=$('#stage');e.style.transform=`scale(${s}) translateX(-50%)`}onresize=fit;fit();
+function tick(){$('#clock').textContent=new Date().toTimeString().slice(0,5);T.forEach(t=>{if(live(t))t.t++});document.querySelectorAll('[data-t]').forEach(e=>e.textContent=tm(T[e.dataset.t]))}
+setInterval(tick,1000);
+setInterval(()=>{let l=T.filter(live);if(!l.length)return;let t=l[Math.random()*l.length|0],i=done(t);t.s++;t.b+=20+(Math.random()*50|0);
+ if(t.s>=STEP[i]){t.r.push(t.b);say(`${t.n} finished ${R[i]} with ${t.b} gold`);t.b=t.s=0}
+ draw();let e=els['r'+t.i]||els['c'+t.i];if(e){e.classList.remove('flash');void e.offsetWidth;e.classList.add('flash')}},2600);
+tick();show((location.hash.slice(1)||1)-1);
+</script></body></html>

@@ -62,18 +62,37 @@ def unrail(s, rails=3):
     return "".join(rows[p].pop(0) for p in pattern)
 
 
-def decrypt(kind, text, set_no, k, key):
-    if kind == "caesar": return unshift(text, ghost._caesar_shift(set_no, k))
-    if kind == "atbash_shift": return ghost._atbash(unshift(text, k + 1))
-    if kind == "vigenere": return unvig(text, key)
-    if kind == "rail": return unrail(text)
-    if kind == "polybius":
-        return " ".join("".join(ghost.POLY[(int(p[0]) - 1) * 5 + int(p[1]) - 1] for p in w.split()) for w in text.split(" / "))
-    if kind == "numbers": return " ".join("".join(AL[26 - int(x)] for x in w.split("-")) for w in text.split(" / "))
-    if kind == "morse_swap":
+# Each opener uses only what the players see: the seal as sent, plus the words already won.
+def open_light(kind, li):
+    out = ""
+    for f in li["frames"]:
+        if f["solid"]:
+            r, c = divmod(f["cell"], 5)
+            if kind == "left": c = (c + 1) % 5
+            if kind == "above": r = (r + 1) % 5
+            out += li["grid"][r * 5 + c]
+    return out[::-1] if kind == "back" else out
+
+
+def open_word(kind, text, light):
+    if kind == "square":
+        sq = ""
+        for c in light + AL:
+            if c != "J" and c not in sq: sq += c
+        return "".join(sq[(int(p[0]) - 1) * 5 + int(p[1]) - 1] for p in text.split())
+    if kind == "numbers": return "".join(AL[26 - (int(x) - AL.index(light[0]) - 1)] for x in text.split("-"))
+    if kind == "morse":
         sw = str.maketrans(".-", "-.")
-        return " ".join("".join(MORSE_BACK[x.translate(sw)] for x in w.split()) for w in text.split(" / "))
-    if kind == "rot13_rev": return " ".join(ghost._shift(w[::-1], 13) for w in text.split())
+        return unshift("".join(MORSE_BACK[x.translate(sw)] for x in text.split()), len(light))
+    return unvig(text[::-1], light)
+
+
+def open_riddle(outer, text, word):
+    if outer == "mirror": t = ghost._atbash(text)
+    elif outer == "backward": t = " ".join(w[::-1] for w in text.split())
+    elif outer == "rail": t = unrail(text)
+    else: t = " ".join(unshift(w, i) for i, w in enumerate(text.split(), 1))
+    return unvig(t, word)
 
 
 places = json.load(open("data/ghost/locations.json"))
@@ -81,19 +100,23 @@ codes = json.load(open("data/ghost/codes.json"))
 riddles = [b["riddle"] for b in places["beacons"]]
 bad = 0
 for n, s in ghost.SETS.items():
-    for k in range(ghost.N_STEPS + 1):
+    for k, x in enumerate(s["seals"]):
         riddle = riddles[s["route"][k] - 1] if k < ghost.N_STEPS else places["ghost_room"]["riddle"]
-        key = "GHOST" if k == 0 else s["words"][s["order"][k - 1]]
-        enc = ghost.encrypt(s["ciphers"][k], riddle, n, k, key)[0]
-        want = ghost.plain(riddle).replace("J", "I") if s["ciphers"][k] == "polybius" else ghost.plain(riddle)
-        got = decrypt(s["ciphers"][k], enc, n, k, key)
-        if s["ciphers"][k] == "rail":
-            want = want.replace(" ", "")
-        if got != want:
+        a = open_light(x["light_kind"], ghost.light_seal(x["light_kind"], x["light"], n * 10 + k))
+        b = open_word(x["word_kind"], ghost.word_seal(x["word_kind"], x["word"], a)[0], a)
+        c = open_riddle(x["outer"], ghost.riddle_seal(x["outer"], riddle, b)[0], b)
+        if (a, b, c.replace(" ", "")) != (x["light"], x["word"], ghost.plain(riddle).replace(" ", "")):
             bad += 1
-            print("   cannot undo", n, k, s["ciphers"][k], got, "!=", want)
-check("every riddle of every route decrypts back (90 riddles)", bad == 0)
-check("each route meets all 8 ciphers", all(len(set(s["ciphers"][:8])) == 8 for s in ghost.SETS.values()))
+            print("   cannot open", n, k, x, a, b, c)
+check("all 120 seals (10 routes x 4 places x 3) open", bad == 0)
+check("each route meets 4 different kinds of every seal",
+      all(len({x[key] for x in s["seals"]}) == 4 for s in ghost.SETS.values() for key in ("light_kind", "word_kind", "outer")))
+R = [s["route"] for s in ghost.SETS.values()]
+check("3 beacons a route, all 20 in use", all(len(set(r)) == 3 for r in R) and len({b for r in R for b in r}) == 20)
+check("no two routes meet at the same step", all(len({r[k] for r in R}) == 10 for k in range(3)))
+check("no two routes share more than one beacon", all(len(set(a) & set(b)) < 2 for i, a in enumerate(R) for b in R[:i]))
+sw = [x[y] for s in ghost.SETS.values() for x in s["seals"] for y in ("light", "word")]
+check("80 different seal words, no J", len(set(sw)) == 80 and not any("J" in w for w in sw))
 
 # ---------------------------------------------------------------- teams
 teams = []
@@ -120,75 +143,103 @@ check("no routes left", ov["sets_free"] == 0, str(ov["sets_free"]))
 
 def route_codes(t):
     s = ghost.SETS[sets[t["code"]]]
-    return [codes[f"B{n}"] for n in s["route"]], s
+    return [codes[f"B{n}"] for n in s["route"]] + [codes["G"]], s
 
 
-# --- Team A: hidden answers, wrong scans, decoys, jam
+def post(t, what, body=None): return call("POST", f"/api/ghost/{what}", body, t["auth"])
+
+
+def play_seals(t, sset, k):
+    """Open both word seals of place k from the state the laptop gets."""
+    x = sset["seals"][k]
+    c = call("GET", "/api/ghost/state", headers=t["auth"])[1]["clue"]
+    a = open_light(x["light_kind"], c)
+    r = post(t, "seal", {"word": a.lower()})[1]
+    b = open_word(x["word_kind"], r["state"]["clue"]["text"], a)
+    r = post(t, "seal", {"word": b})[1]
+    return r["result"] == "seal" and r["state"]["clue"]["seal"] == 3 and r["state"]["clue"]["won"] == [a, b]
+
+
+# --- Team A: hidden answers, sealed codes, wrong scans, decoys, jam
 A = teams[0]; rc, sA = route_codes(A)
 st, s = call("GET", "/api/ghost/state", headers=A["auth"])
 blob = json.dumps(s)
-check("state shows riddle 1 encrypted", s["phase"] == "hunt" and s["clue"]["n"] == 1 and s["clue"]["text"])
+check("state starts on seal 1 of place 1 of 4", s["phase"] == "hunt" and s["clue"]["n"] == 1 and s["clue"]["seal"] == 1 and s["total"] == 4)
 check("state hides place names and codes",
       not any(p["name"] in blob for p in places["beacons"]) and not any(c in blob for c in codes.values()))
-check("state hides the message", not any(w in blob for w in sA["words"] if len(w) > 3))
-other = next(c for c in rc[1:] if c != rc[0])
-st, r = call("POST", "/api/ghost/scan", {"code": other}, A["auth"])
-check("later beacon on own route = weak, -3", r["result"] == "weak" and r["state"]["penalties"] == 3, str(r))
-st, r = call("POST", "/api/ghost/scan", {"code": codes["D1"]}, A["auth"])
-check("decoy = static, -15", r["result"] == "decoy" and r["state"]["penalties"] == 18, str(r))
-st, r = call("POST", "/api/ghost/scan", {"code": codes["G"]}, A["auth"])
-check("ghost room early = no penalty", r["result"] == "weak" and r["state"]["penalties"] == 18, str(r))
+check("state hides the message and the seal words",
+      not any(w in blob for w in sA["words"] if len(w) > 3) and not any(x[y] in blob for x in sA["seals"] for y in ("light", "word")))
+replies = [post(A, "scan", {"code": c})[1] for c in (rc[0], codes["D1"], "ZZZZ")]
+check("codes sent before the seals are open: same answer, free",
+      len({r["message"] for r in replies}) == 1 and all(r["result"] == "sealed" for r in replies) and replies[-1]["state"]["penalties"] == 0, str(replies[0]))
+check("empty word refused", post(A, "seal", {"word": " "})[0] == 422)
+st, r = post(A, "seal", {"word": "WRONG"})
+check("wrong word costs 3", r["result"] == "garbled" and r["state"]["penalties"] == 3 and r["state"]["clue"]["seal"] == 1, str(r))
+check("team A opens both word seals", play_seals(A, sA, 0))
+check("no word fits the last seal", post(A, "seal", {"word": "X"})[0] == 409)
+st, r = post(A, "scan", {"code": rc[1]})
+check("later beacon on own route = weak, -10", r["result"] == "weak" and r["state"]["penalties"] == 13, str(r))
+st, r = post(A, "scan", {"code": codes["D1"]})
+check("decoy = static, -15", r["result"] == "decoy" and r["state"]["penalties"] == 28, str(r))
+st, r = post(A, "scan", {"code": codes["G"]})
+check("ghost room early = no penalty", r["result"] == "weak" and r["state"]["penalties"] == 28, str(r))
 not_mine = next(codes[f"B{n}"] for n in range(1, 21) if codes[f"B{n}"] not in rc)
-st, r = call("POST", "/api/ghost/scan", {"code": not_mine}, A["auth"])
-check("third wrong scan jams the signal", "jammed" in r["message"] and r["state"]["jam_seconds"] > 40, str(r))
-st, r = call("POST", "/api/ghost/scan", {"code": rc[0]}, A["auth"])
-check("scanning while jammed is refused", st == 429, str(r))
+st, r = post(A, "scan", {"code": not_mine})
+check("third miss jams the signal", "jammed" in r["message"] and r["state"]["jam_seconds"] > 40, str(r))
+check("scanning while jammed is refused", post(A, "scan", {"code": rc[0]})[0] == 429)
 st, s = call("GET", "/api/ghost/state", headers=A["auth"])
 check("score never below 0", s["score"] == 0, str(s["score"]))
 
 # --- Team B: full run with hints, repeat, final
 B = teams[1]; rc, sB = route_codes(B)
-for i in range(3):
-    st, s = call("POST", "/api/ghost/hint", headers=B["auth"])
-check("3 hints served: method, plain riddle, exact spot",
-      st == 200 and len(s["clue"]["hints"]) == 3 and places["beacons"][sB["route"][0] - 1]["name"] in s["clue"]["hints"][2], str(s.get("clue")))
-st, b = call("POST", "/api/ghost/hint", headers=B["auth"])
-check("no 4th hint", st == 409)
-st, r = call("POST", "/api/ghost/scan", {"code": rc[0].lower()}, B["auth"])
-check("beacon 1 found (lower-case typed code works)", r["result"] == "found" and r["points"] == 5, str(r))
-check("fragment is the right word", r["fragment"] == sB["words"][sB["order"][0]])
-st, s = call("GET", "/api/ghost/state", headers=B["auth"])
-check("riddle 2 uses the newest fragment as Vigenere key when it is Vigenere",
-      sB["ciphers"][1] != "vigenere" or "newest fragment" in s["clue"]["cipher"])
-st, r = call("POST", "/api/ghost/scan", {"code": rc[0]}, B["auth"])
+x = sB["seals"][0]
+st, s = post(B, "hint")
+check("seal 1 hint gives the light's word", x["light"] in s["clue"]["hints"][0]["text"] and s["clue"]["hints_left"] == 0, str(s))
+check("no 2nd hint on seal 1", post(B, "hint")[0] == 409)
+post(B, "seal", {"word": x["light"]})
+post(B, "hint"); st, s = post(B, "hint")
+check("seal 2 hints: method, then the word", [h["text"] for h in s["clue"]["hints"]][1] == x["word"] and s["clue"]["hints_left"] == 0)
+post(B, "seal", {"word": x["word"]})
+for i in range(3): st, s = post(B, "hint")
+check("seal 3 hints: method, plain riddle, exact spot",
+      st == 200 and len(s["clue"]["hints"]) == 3 and places["beacons"][sB["route"][0] - 1]["name"] in s["clue"]["hints"][2]["text"], str(s.get("clue")))
+check("no 4th hint", post(B, "hint")[0] == 409)
+st, r = post(B, "scan", {"code": rc[0].lower()})
+check("beacon 1 found with every hint = 5 (lower case works)", r["result"] == "found" and r["points"] == 5, str(r))
+check("beacon 1 gives its words", r["fragments"] == sB["given"][0] and r["state"]["step"] == 1)
+check("team B opens the seals of place 2", play_seals(B, sB, 1))
+st, r = post(B, "scan", {"code": rc[0]})
 check("re-scan of a found beacon = repeat, no penalty", r["result"] == "repeat" and r["state"]["penalties"] == 0, str(r))
-for k in range(1, 8):
-    st, r = call("POST", "/api/ghost/scan", {"code": rc[k]}, B["auth"])
-    check(f"beacon {k + 1} found", r["result"] == "found" and r["points"] == 30, str(r))
-check("after 8 beacons: find the ghost room", r["state"]["phase"] == "ghost" and r["state"]["clue"]["is_ghost"])
-st, r = call("POST", "/api/ghost/scan", {"code": codes["G"]}, B["auth"])
-check("ghost room reached", r["result"] == "ghost" and r["state"]["phase"] == "final", str(r))
+for k in range(1, 3):
+    if k > 1: check(f"team B opens the seals of place {k + 1}", play_seals(B, sB, k))
+    st, r = post(B, "scan", {"code": rc[k]})
+    check(f"beacon {k + 1} found", r["result"] == "found" and r["points"] == 60, str(r))
+check("after 3 beacons: find the ghost room", r["state"]["phase"] == "ghost" and r["state"]["clue"]["is_ghost"])
+check("the Ghost Room is sealed too", post(B, "scan", {"code": codes["G"]})[1]["result"] == "sealed")
+check("team B opens the seals of the Ghost Room", play_seals(B, sB, 3))
+st, r = post(B, "scan", {"code": codes["G"]})
+check("ghost room reached, 60", r["result"] == "ghost" and r["points"] == 60 and r["state"]["phase"] == "final" and r["state"]["step"] == 4, str(r))
 check("fragments are all 8 message words", sorted(r["state"]["fragments"]) == sorted(sB["words"]))
-st, r = call("POST", "/api/ghost/final", {"words": list(reversed(sB["words"]))}, B["auth"])
+st, r = post(B, "final", {"words": list(reversed(sB["words"]))})
 check("wrong order rejected", st == 200 and r["correct"] is False)
-st, s = call("POST", "/api/ghost/hint", headers=B["auth"])
+st, s = post(B, "hint")
 check("final hint 1 reveals first and last word",
       st == 200 and {x["pos"] for x in s["final"]["revealed"]} == {1, 8}, str(s.get("final")))
-st, r = call("POST", "/api/ghost/final", {"words": sB["words"]}, B["auth"])
+st, r = post(B, "final", {"words": sB["words"]})
 check("right order finishes", r["correct"] and r["state"]["finished"], str(r))
-exp = 5 + 7 * 30 + (80 - 10 - 10) + r["state"]["bonus"]
+exp = 5 + 3 * 60 + (80 - 10 - 10) + r["state"]["bonus"]
 check("score adds up", r["state"]["score"] == exp, f"{r['state']['score']} != {exp}")
-check("speed bonus is 80 when quick", r["state"]["bonus"] == 80)
+check("speed bonus is 80 when quick, best possible 400", r["state"]["bonus"] == 80 and r["state"]["max_score"] == 400)
 dash = call("GET", "/api/dashboard")[1]
 row = next(x for x in dash["teams"] if x["code"] == B["code"])
 r8 = next(x for x in row["rounds"] if x["round"] == 8)
-check("TV shows 9/9 SIG and completed", (r8["done"], r8["total"], r8["unit"], r8["status"]) == (9, 9, "SIG", "completed"), str(r8))
+check("TV shows 4/4 SIG and completed", (r8["done"], r8["total"], r8["unit"], r8["status"]) == (4, 4, "SIG", "completed"), str(r8))
 check("TV score matches", r8["score"] == exp)
-st, r = call("POST", "/api/ghost/scan", {"code": rc[0]}, B["auth"])
-check("scans after finishing do nothing", r["result"] == "done")
+check("scans after finishing do nothing", post(B, "scan", {"code": rc[0]})[1]["result"] == "done")
 
 # --- Team C: unknown codes jam
 C = teams[2]
+play_seals(C, route_codes(C)[1], 0)
 for i in range(5):
     st, r = call("POST", "/api/ghost/scan", {"code": f"ZZ{i}Q"}, C["auth"])
 check("5 unknown codes jam", "jammed" in r["message"], str(r))
@@ -199,11 +250,13 @@ AD = {"Authorization": "Bearer " + lg["token"]}
 call("PUT", "/api/admin/rounds/8", {"status": "closed"}, ADMIN)
 st, s = call("POST", "/api/ghost/admin/set/4", headers=AD)
 check("admin picks a route even when closed", st == 200 and s["set_no"] == 4)
-for i in range(10):
+st, r = call("POST", "/api/ghost/seal", {"word": ""}, AD)
+check("admin opens a seal with nothing typed", r["result"] == "seal")
+for i in range(5):
     st, r = call("POST", "/api/ghost/admin/skip", headers=AD)
     if r["state"]["finished"]:
         break
-check("admin skip reaches the end in 10 skips", r["state"]["finished"], str(r)[:200])
+check("admin skip reaches the end in 5 skips", r["state"]["finished"], str(r)[:200])
 st, r = call("POST", "/api/ghost/scan", {"code": rc[0]}, teams[3]["auth"])
 check("closed round refuses team scans", st == 409)
 
@@ -222,6 +275,16 @@ check("sticker PDF is a 2-page A4 PDF", pdf.startswith(b"%PDF") and b"/Count 2" 
 check("sticker PDF lists every code", all(c.encode() in pdf for c in codes.values()))
 st, b2 = call("GET", "/api/admin/ghost/stickers.pdf?base=https://x.y")
 check("sticker PDF needs organiser key", st == 403)
+for path, n_pages, has_codes in (("place-stickers", 1, False), ("qr-list", 5, True)):
+    url = f"/api/admin/ghost/{path}.pdf?base="
+    req = urllib.request.Request(BASE + url + "http://192.168.0.153:8081", headers=ADMIN)
+    with urllib.request.urlopen(req) as resp:
+        pdf = resp.read()
+    check(f"{path} PDF has {n_pages} page(s)", pdf.startswith(b"%PDF") and b"/Count %d " % n_pages in pdf)
+    check(f"{path} PDF {'lists' if has_codes else 'never prints'} the codes",
+          all((c.encode() in pdf) == has_codes for c in codes.values()))
+    check(f"{path} PDF needs organiser key", call("GET", url + "https://x.y")[0] == 403)
+    check(f"{path} PDF refuses a bad address", call("GET", url + "javascript:alert(1)", headers=ADMIN)[0] == 422)
 st, k = call("GET", "/api/admin/ghost/key", headers=ADMIN)
 check("answer key has 10 routes", st == 200 and len(k["sets"]) == 10)
 st, h = call("GET", "/api/admin/ghost-console", raw=True)

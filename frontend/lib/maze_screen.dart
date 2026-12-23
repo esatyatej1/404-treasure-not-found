@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'pause.dart';
+import 'round_guide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -25,7 +27,7 @@ class _MazeScreenState extends State<MazeScreen> {
   static const _arrows = {'N': '↑', 'E': '→', 'S': '↓', 'W': '←', 'WAIT': 'wait'};
 
   MazeState? _s;
-  DateTime _fetchedAt = DateTime.now();
+  DateTime _fetchedAt = HuntPause.now();
   String? _loadError;
   String? _message;
   bool _messageGood = false;
@@ -77,7 +79,7 @@ class _MazeScreenState extends State<MazeScreen> {
     setState(() {
       if (_s != null && _s!.level != s.level) _preview = false;
       _s = s;
-      _fetchedAt = DateTime.now();
+      _fetchedAt = HuntPause.now();
     });
   }
 
@@ -124,7 +126,7 @@ class _MazeScreenState extends State<MazeScreen> {
         _queue.clear();
         final r = await widget.api.mazeAdminSkip();
         _hint = [];
-        _message = '${r.message}  +${r.points} pts';
+        _message = '${r.message}  +${r.points} gold';
         _messageGood = true;
         _apply(r.state);
         _focus.requestFocus();
@@ -167,7 +169,7 @@ class _MazeScreenState extends State<MazeScreen> {
               _hint = [];
             }
             if (r.event == 'level' || r.event == 'finished') {
-              _message = '${r.message}  +${r.points} pts';
+              _message = '${r.message}  +${r.points} gold';
               _messageGood = true;
               _hint = [];
               _queue.clear();
@@ -219,7 +221,7 @@ class _MazeScreenState extends State<MazeScreen> {
     final s = _s;
     if (s == null) return 0;
     if (s.finished || !s.started) return s.elapsedSeconds;
-    return s.elapsedSeconds + DateTime.now().difference(_fetchedAt).inSeconds;
+    return s.elapsedSeconds + HuntPause.now().difference(_fetchedAt).inSeconds;
   }
 
   static String _mmss(num secs) {
@@ -275,7 +277,7 @@ class _MazeScreenState extends State<MazeScreen> {
   // On a phone the title needs the room, so the clock and score sit above the maze.
   List<Widget> _stats(MazeState s) => [
         _pill(Icons.timer_outlined, _mmss(_elapsed), HuntColors.parchment),
-        _pill(Icons.stars_rounded, '${s.score} pts', HuntColors.gold),
+        HuntPill.gold(s.score),
       ];
 
   Widget _header(MazeState? s) => RoundTopBar(
@@ -345,15 +347,6 @@ class _MazeScreenState extends State<MazeScreen> {
   Widget _intro(MazeState s) {
     final live = s.roundStatus == 'live';
     final closed = s.roundStatus == 'closed';
-    Widget rule(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 19, color: HuntColors.teal),
-            const SizedBox(width: 12),
-            Expanded(
-                child: Text(t, style: const TextStyle(color: HuntColors.parchment, fontSize: 15.5, height: 1.4))),
-          ]),
-        );
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(24),
@@ -367,19 +360,7 @@ class _MazeScreenState extends State<MazeScreen> {
           const Text('The walls will not stay still. Plan for the maze that is coming, not the one you see.',
               style: TextStyle(color: HuntColors.muted, fontSize: 15)),
           const SizedBox(height: 20),
-          rule(Icons.grid_view_rounded,
-              '3 mazes, each bigger than the last: 7×7, 9×9, then 11×11. Start top left. The red X at the bottom right is the way out.'),
-          rule(Icons.rotate_right_rounded,
-              'Tiles with teal paths are spinners. Every few moves they all turn a quarter turn, the way their arrow shows. Paths open and close. They turn amber when the next move will spin them.'),
-          rule(Icons.visibility_outlined,
-              'Hold "Preview next turn" (or press P) to see the maze after the next spin. The counter shows when it happens.'),
-          rule(Icons.hourglass_bottom_rounded,
-              'Wait (space bar) spends one move standing still, so a spinner can come round. If you stand on a spinner, you turn with it.'),
-          rule(Icons.key_rounded, 'Mazes 2 and 3: grab the key first. The exit stays sealed, marked with a lock, without it.'),
-          rule(Icons.stars_rounded,
-              'Up to ${s.maxScore - 100} points. Par is the fewest moves possible. Each move over par costs 3, each hint costs 15.'),
-          rule(Icons.bolt_rounded, 'Finish all 3 in 12 minutes for +100 bonus. It fades to 0 at 35 minutes.'),
-          rule(Icons.keyboard_rounded, 'Arrow keys or WASD to move, space to wait. On a phone, use the buttons.'),
+          const RoundRules(4),
           const SizedBox(height: 14),
           if (!live)
             Container(
@@ -469,7 +450,7 @@ class _MazeScreenState extends State<MazeScreen> {
                 Container(height: 8, decoration: BoxDecoration(color: col(l), borderRadius: BorderRadius.circular(2))),
                 const SizedBox(height: 6),
                 Text(
-                    'Maze ${l.k}\n${l.size}×${l.size}${l.status == 'solved' ? ', ${l.points} pts' : ''}',
+                    'Maze ${l.k}\n${l.size}×${l.size}${l.status == 'solved' ? ', ${l.points} gold' : ''}',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -729,7 +710,7 @@ class _MazeScreenState extends State<MazeScreen> {
                 side: const BorderSide(color: HuntColors.gold),
                 textStyle: HuntFonts.body(fontSize: 15, fontWeight: FontWeight.w700),
               ),
-              child: Text('Next 4 moves  (−${s.hintCost} pts, ${s.hintsLeft} left)'),
+              child: Text('Next 4 moves  (−${s.hintCost} gold, ${s.hintsLeft} left)'),
             )
           else
             const Text('No hints left for this maze', style: TextStyle(color: HuntColors.muted, fontSize: 14)),
@@ -757,21 +738,21 @@ class _MazeScreenState extends State<MazeScreen> {
         Text('Round 4 complete',
             style: HuntFonts.display(fontSize: 26, fontWeight: FontWeight.w800, color: HuntColors.goldLight)),
         const SizedBox(height: 6),
-        Text('${s.score} of ${s.maxScore} points in ${_mmss(s.elapsedSeconds)}',
+        Text('${s.score} of ${s.maxScore} gold coins in ${_mmss(s.elapsedSeconds)}',
             style: const TextStyle(color: HuntColors.parchment, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 18),
         for (final l in s.levels)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Text('Maze ${l.k}:  ${l.points} pts  (${l.moves} moves, par ${l.par})',
+            child: Text('Maze ${l.k}:  ${l.points} gold  (${l.moves} moves, par ${l.par})',
                 style: const TextStyle(color: HuntColors.muted, fontSize: 15)),
           ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Text('Speed bonus:  ${s.bonus} pts', style: const TextStyle(color: HuntColors.muted, fontSize: 15)),
+          child: Text('Speed bonus:  ${s.bonus} gold', style: const TextStyle(color: HuntColors.muted, fontSize: 15)),
         ),
         const SizedBox(height: 14),
-        const Text('Your score is on the leaderboard.',
+        const Text('Your gold is on the leaderboard.',
             textAlign: TextAlign.center, style: TextStyle(color: HuntColors.parchment, height: 1.4)),
       ]),
     );

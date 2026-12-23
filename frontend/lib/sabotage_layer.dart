@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'pause.dart';
 import 'theme.dart';
 
 /// Look of each Black Market item: icon, colour and the verb for "X ___ YOU".
@@ -40,7 +41,7 @@ class SabotageLayer extends StatefulWidget {
 }
 
 class _Banner {
-  _Banner(this.text, this.color, this.icon) : until = DateTime.now().add(const Duration(milliseconds: 3200));
+  _Banner(this.text, this.color, this.icon) : until = HuntPause.now().add(const Duration(milliseconds: 3200));
   final String text;
   final Color color;
   final IconData icon;
@@ -53,7 +54,7 @@ class _SabotageLayerState extends State<SabotageLayer> {
   Timer? _tick;
   String? _token; // whose effects we hold
   Map<String, int> _effects = const {};
-  DateTime _fetchedAt = DateTime.now();
+  DateTime _fetchedAt = HuntPause.now();
   int _lastSeen = -1;
   _Banner? _banner;
   Offset _torch = const Offset(300, 300);
@@ -108,7 +109,7 @@ class _SabotageLayerState extends State<SabotageLayer> {
                 const Color(0xFF7A4A9C), Icons.flip_rounded),
             _ => _Banner(
                 e.item == 'steal'
-                    ? '${e.attackerName} robbed you of ${e.amount} points!'
+                    ? '${e.attackerName} robbed you of ${e.amount} gold!'
                     : '${e.attackerName} ${look.verb.toLowerCase()} you!',
                 HuntColors.danger,
                 look.icon),
@@ -116,7 +117,7 @@ class _SabotageLayerState extends State<SabotageLayer> {
           _lastSeen = math.max(_lastSeen, e.id);
         }
         _effects = fx.effects;
-        _fetchedAt = DateTime.now();
+        _fetchedAt = HuntPause.now();
       });
     } catch (_) {
       // no Round 7 on this server, or offline: nothing to show
@@ -125,12 +126,12 @@ class _SabotageLayerState extends State<SabotageLayer> {
     }
   }
 
-  int _left(String k) => math.max(0, (_effects[k] ?? 0) - DateTime.now().difference(_fetchedAt).inMilliseconds);
+  int _left(String k) => math.max(0, (_effects[k] ?? 0) - HuntPause.now().difference(_fetchedAt).inMilliseconds);
 
   void _onTick() {
     if (!mounted) return;
     final active = ['freeze', 'flip', 'reverse', 'blackout'].any((k) => _left(k) > 0);
-    final bannerDone = _banner != null && DateTime.now().isAfter(_banner!.until);
+    final bannerDone = _banner != null && HuntPause.now().isAfter(_banner!.until);
     if (!active && !bannerDone) return;
     setState(() {
       if (bannerDone) _banner = null;

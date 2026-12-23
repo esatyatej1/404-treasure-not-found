@@ -24,6 +24,73 @@ def gzipped(path):
     return hit[2], st.st_mtime
 
 
+# The page a phone opens from a Round 8 sticker. One small file with nothing else
+# to load, so it opens at once on mobile data. Without JavaScript the code just shows.
+_PAGE_HEAD = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Ghost Signal</title><style>
+body{margin:0;min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:20px;
+box-sizing:border-box;background:#e9dcbc;color:#3a2814;font-family:Georgia,'Times New Roman',serif;text-align:center;
+-webkit-user-select:none;user-select:none}
+main{width:100%;max-width:400px;box-sizing:border-box;padding:32px 18px;background:#f3e8cc;border:1.5px solid #80500c;
+border-radius:4px;box-shadow:0 5px 14px rgba(60,35,10,.2)}
+h1{margin:0 0 20px;font-size:26px;color:#8b2e1a}
+p{margin:0;font-size:19px;line-height:1.4;min-height:2.8em;text-wrap:balance}
+.box{position:relative;margin:0 0 20px;border:2px dashed #80500c;background:#faf2dd}
+.c{padding:34px 0 34px .16em;white-space:nowrap;letter-spacing:.16em;
+font:700 clamp(30px,17vw,72px)/1.1 Consolas,Menlo,'Roboto Mono','Droid Sans Mono',monospace}
+.js .c{visibility:hidden}.js .on .c{visibility:visible}
+canvas{position:absolute;inset:-2px;width:calc(100% + 4px);height:calc(100% + 4px);touch-action:none;cursor:pointer;
+transition:opacity .45s;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+</style></head><body><main><h1>Ghost Signal</h1>"""
+
+NO_CODE_PAGE = _PAGE_HEAD + "<p>There is no code in this link. Scan the sticker again.</p></main></body></html>"
+
+SCRATCH_PAGE = _PAGE_HEAD + """<script>document.documentElement.className='js'</script>
+<div class="box" id="box"><div class="c" id="code">%CODE%</div></div>
+<p id="tip" aria-live="polite">Type this code on your team's laptop.</p>
+<script>
+(function(){
+var box=document.getElementById('box'),tip=document.getElementById('tip'),done=tip.textContent;
+var cv=document.createElement('canvas'),g=cv.getContext&&cv.getContext('2d');
+if(!g){box.className='box on';return}
+cv.tabIndex=0;cv.setAttribute('role','button');cv.setAttribute('aria-label','Scratch card. Press Enter to reveal the code.');
+box.appendChild(cv);
+var W=cv.offsetWidth,H=cv.offsetHeight,d=Math.min(window.devicePixelRatio||1,3),R=14;
+cv.width=W*d;cv.height=H*d;g.scale(d,d);
+// Gold foil with a fine hatch.
+var f=g.createLinearGradient(0,0,W,H);
+f.addColorStop(0,'#b98a3a');f.addColorStop(.45,'#e6c67c');f.addColorStop(.6,'#d2a751');f.addColorStop(1,'#a5752a');
+g.fillStyle=f;g.fillRect(0,0,W,H);
+g.strokeStyle='rgba(90,55,10,.16)';g.lineWidth=1;g.beginPath();
+for(var x=-H;x<W;x+=9){g.moveTo(x,H);g.lineTo(x+H,0)}g.stroke();
+g.fillStyle='#4a2c08';g.textAlign='center';g.textBaseline='middle';g.font='700 24px Georgia,serif';
+g.fillText('Scratch here',W/2,H/2);
+box.className='box on';tip.textContent='Rub the gold card with your finger to reveal your code.';
+// Scratched share, counted on a grid over the middle, where the code is.
+var NX=16,NY=6,hit={},n=0,last=null,open=false;
+function reveal(){if(open)return;open=true;cv.style.opacity=0;cv.style.pointerEvents='none';tip.textContent=done;
+if(navigator.vibrate)try{navigator.vibrate(60)}catch(e){}
+setTimeout(function(){cv.remove()},500)}
+function at(e){var r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+function rub(a,b){
+g.globalCompositeOperation='destination-out';g.lineCap='round';g.lineWidth=R*2;g.strokeStyle='#000';
+g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x+.01,b.y);g.stroke();
+var dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy||1;
+for(var i=0;i<NX;i++)for(var j=0;j<NY;j++){var k=i+'_'+j;if(hit[k])continue;
+var px=W*(.12+.76*(i+.5)/NX),py=H*(.2+.6*(j+.5)/NY),t=Math.max(0,Math.min(1,((px-a.x)*dx+(py-a.y)*dy)/L));
+var ex=px-a.x-t*dx,ey=py-a.y-t*dy;if(ex*ex+ey*ey<R*R){hit[k]=1;n++}}}
+cv.addEventListener('pointerdown',function(e){e.preventDefault();last=at(e);try{cv.setPointerCapture(e.pointerId)}catch(_){ }rub(last,last)});
+cv.addEventListener('pointermove',function(e){if(!last)return;
+var es=e.getCoalescedEvents?e.getCoalescedEvents():[];if(!es.length)es=[e];
+es.forEach(function(q){var p=at(q);rub(last,p);last=p});
+if(n>=NX*NY*.6)reveal()});
+['pointerup','pointercancel'].forEach(function(t){cv.addEventListener(t,function(){last=null})});
+cv.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();reveal()}});
+})();
+</script></main></body></html>"""
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=ROOT, **k)
@@ -57,23 +124,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _beacon(self):
         """Ghost Signal QR links look like /G/CODE (short, uppercase, so the
-        QR stays tiny). Real codes open the app with ?scan=CODE, which sends the
-        scan for the logged-in team. Test-sheet codes (they contain a 0, which
-        real codes never do) only show a "scan works" page."""
-        code = "".join(ch for ch in self.path[3:].split("?")[0].upper() if ch.isalnum())[:8]
-        if code and "0" not in code:
-            self.send_response(302)
-            self.send_header("Location", f"/?scan={code}")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        html = f"""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Signal {code}</title></head><body style="margin:0;background:#0b0f14;color:#c8ffe9;font-family:system-ui,sans-serif;
-display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center">
-<div><div style="font-size:14px;letter-spacing:4px;opacity:.7">GHOST SIGNAL · SCAN TEST</div>
-<div style="font-size:56px;font-weight:800;margin:12px 0;color:#5cffb5">{code or "?"}</div>
-<div style="font-size:18px">Signal received. This phone can scan the code.</div></div></body></html>""".encode()
+        QR stays tiny). The page only shows the code, under a scratch card, for
+        the team to type on its laptop: no login, and no word on whether the
+        sticker is a beacon, a decoy or the Ghost Room."""
+        code = "".join(ch for ch in self.path[3:].split("?")[0].upper() if ch.isascii() and ch.isalnum())[:8]
+        html = (SCRATCH_PAGE.replace("%CODE%", code) if code else NO_CODE_PAGE).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html)))
@@ -159,6 +214,9 @@ display:flex;min-height:100vh;align-items:center;justify-content:center;text-ali
 
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
+    # Connections that may wait their turn. The default (5) turned devices away
+    # when 50 of them opened the app at the same moment.
+    request_queue_size = 256
 
 
 if __name__ == "__main__":

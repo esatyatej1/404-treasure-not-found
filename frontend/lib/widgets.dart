@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'instructions_screen.dart';
 import 'round_console_screen.dart';
 import 'theme.dart';
 
@@ -689,8 +690,28 @@ class _FramePainter extends CustomPainter {
 
 /// Small ink-stamped tag: icon + bold text in an accent colour.
 class HuntPill extends StatelessWidget {
-  const HuntPill({super.key, required this.icon, required this.text, required this.color, this.border});
-  final IconData icon;
+  const HuntPill({super.key, required IconData this.icon, required this.text, required this.color, this.border})
+      : silver = false;
+
+  /// Gold coins won: what every team is ranked by.
+  const HuntPill.gold(int amount, {super.key})
+      : icon = null,
+        silver = false,
+        text = '$amount gold',
+        color = HuntColors.gold,
+        border = null;
+
+  /// Black Market silver: only spent in the Round 7 shop.
+  const HuntPill.silver(int amount, {super.key})
+      : icon = null,
+        silver = true,
+        text = '$amount silver',
+        color = HuntColors.muted,
+        border = null;
+
+  /// Null draws a coin instead.
+  final IconData? icon;
+  final bool silver;
   final String text;
   final Color color;
   final Color? border;
@@ -701,12 +722,131 @@ class HuntPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: HuntStyle.pill(border ?? color),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 15, color: color),
+        if (icon == null) GoldCoin(size: 20, silver: silver) else Icon(icon, size: 15, color: color),
         const SizedBox(width: 7),
         Text(text, style: HuntFonts.body(color: color, fontWeight: FontWeight.w700, fontSize: 14)),
       ]),
     );
   }
+}
+
+/// A struck coin with an X on its face, as on the map. Gold is what teams win;
+/// [silver] is the Black Market's spending money.
+class GoldCoin extends StatelessWidget {
+  const GoldCoin({super.key, this.size = 18, this.silver = false});
+  final double size;
+  final bool silver;
+
+  @override
+  Widget build(BuildContext context) =>
+      ExcludeSemantics(child: CustomPaint(size: Size.square(size), painter: _CoinPainter(silver)));
+}
+
+/// The coin lies tilted towards the viewer, lit from the top left: a thick
+/// ridged edge, a raised rim, a sunken face and an X standing up from it.
+class _CoinPainter extends CustomPainter {
+  const _CoinPainter(this.silver);
+  final bool silver;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    final (shine, light, mid, dark, ink) = silver
+        ? (const Color(0xFFFFFFFF), const Color(0xFFE9EBEE), const Color(0xFFB4B8BE), const Color(0xFF70757D), const Color(0xFF3B3F46))
+        : (const Color(0xFFFFF9D2), const Color(0xFFFFD95A), const Color(0xFFEBA91C), const Color(0xFFAB6606), const Color(0xFF633603));
+    canvas.save();
+    canvas.translate((size.width - s) / 2, (size.height - s) / 2);
+
+    // The edge: the coin's outline carried straight down by its thickness.
+    final thick = s * 0.15;
+    final top = Rect.fromLTWH(s * 0.03, s * 0.02, s * 0.94, s * 0.80);
+    final low = top.shift(Offset(0, thick));
+    final edge = Path()
+      ..moveTo(top.left, top.center.dy)
+      ..lineTo(low.left, low.center.dy)
+      ..arcTo(low, math.pi, -math.pi, false)
+      ..lineTo(top.right, top.center.dy)
+      ..close();
+    canvas.drawPath(
+        edge,
+        Paint()
+          ..shader = LinearGradient(colors: [dark, mid, light, mid, dark, ink], stops: const [0, 0.14, 0.3, 0.52, 0.8, 1])
+              .createShader(low));
+    // Ridges, only where there are enough pixels to show them.
+    if (s >= 24) {
+      final ridge = Paint()
+        ..strokeWidth = s * 0.018
+        ..color = ink.withValues(alpha: 0.55);
+      for (var a = 0.12; a < math.pi - 0.05; a += 0.17) {
+        final at = top.center + Offset(math.cos(a) * top.width / 2, math.sin(a) * top.height / 2);
+        canvas.drawLine(at, at + Offset(0, thick), ridge);
+      }
+    }
+    final outline = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = s * 0.03
+      ..strokeJoin = StrokeJoin.round
+      ..color = ink;
+    canvas.drawPath(edge, outline);
+
+    // From here on a flat circle of radius 1, squashed into the tilted top.
+    canvas.translate(top.center.dx, top.center.dy);
+    canvas.scale(top.width / 2, top.height / 2);
+    const unit = Rect.fromLTRB(-1, -1, 1, 1);
+    Paint fill(List<Color> colors, [List<double>? stops]) => Paint()
+      ..shader = LinearGradient(begin: const Alignment(-0.7, -0.8), end: const Alignment(0.7, 0.8), colors: colors, stops: stops)
+          .createShader(unit);
+    canvas.drawCircle(Offset.zero, 1, fill([shine, light, mid, dark], const [0, 0.28, 0.62, 1]));
+    // The step down inside the rim faces the other way, so its light is reversed.
+    canvas.drawCircle(Offset.zero, 0.79, fill([ink, dark, light, shine], const [0, 0.35, 0.8, 1]));
+    canvas.drawCircle(Offset.zero, 0.71, fill([mid, light, mid], const [0, 0.42, 1]));
+
+    // A band of shine across the sunken face.
+    canvas.save();
+    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: 0.71)));
+    canvas.rotate(math.pi / 5);
+    canvas.drawRect(const Rect.fromLTRB(-0.52, -1, -0.16, 1), Paint()..color = shine.withValues(alpha: 0.5));
+    canvas.drawRect(const Rect.fromLTRB(-0.06, -1, 0.03, 1), Paint()..color = shine.withValues(alpha: 0.38));
+    canvas.restore();
+
+    // The raised X: shadow, lit side, then its top.
+    void cross(Offset by, double w, Color c) {
+      final p = Paint()
+        ..strokeWidth = w
+        ..strokeCap = StrokeCap.round
+        ..color = c;
+      const x = 0.31;
+      canvas.drawLine(by + const Offset(-x, -x), by + const Offset(x, x), p);
+      canvas.drawLine(by + const Offset(x, -x), by + const Offset(-x, x), p);
+    }
+
+    cross(const Offset(0.07, 0.10), 0.25, ink.withValues(alpha: 0.75));
+    cross(const Offset(-0.045, -0.055), 0.23, shine);
+    cross(Offset.zero, 0.21, Color.lerp(dark, ink, 0.25)!);
+
+    canvas.drawCircle(
+        Offset.zero,
+        1,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.045
+          ..color = ink.withValues(alpha: 0.8));
+    // Glint on the rim.
+    canvas.drawArc(
+        Rect.fromCircle(center: Offset.zero, radius: 0.89),
+        math.pi * 1.08,
+        math.pi * 0.42,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 0.08
+          ..color = shine);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _CoinPainter o) => o.silver != silver;
 }
 
 /// Top bar for a round: back key, a wax seal with the round's numeral, the
@@ -959,7 +1099,7 @@ class _RoundHudState extends State<RoundHud> with TickerProviderStateMixin {
       setState(() {
         if (before != null && after != null) {
           _gain = after.$1.totalScore - before.$1.totalScore;
-          _rankUp = before.$2 - after.$2;
+          _rankUp = after.$1.finished || d.result.decided ? 0 : before.$2 - after.$2;
           if (_gain > 0 || _rankUp > 0) _flash.forward(from: 0);
         }
         _dash = d;
@@ -969,32 +1109,11 @@ class _RoundHudState extends State<RoundHud> with TickerProviderStateMixin {
     }
   }
 
-  /// Teams as ranked on the TV board (the hidden admin team only counts for itself).
-  List<TeamStanding> _ranked(Dashboard d) {
-    final me = HuntApi.me?.code;
-    final teams = d.teams.where((t) => !t.isTest || t.code == me).toList()
-      ..sort((a, b) {
-        final s = b.totalScore.compareTo(a.totalScore);
-        if (s != 0) return s;
-        final c = b.completed.compareTo(a.completed);
-        if (c != 0) return c;
-        return a.teamName.toLowerCase().compareTo(b.teamName.toLowerCase());
-      });
-    return teams;
-  }
-
-  /// This team and its position (ties share a position).
+  /// This team and its position, as on the TV board (ties share a position).
   (TeamStanding, int)? _mine(Dashboard? d) {
     final me = HuntApi.me?.code;
     if (d == null || me == null) return null;
-    final list = _ranked(d);
-    final i = list.indexWhere((t) => t.code == me);
-    if (i < 0) return null;
-    var pos = i;
-    while (pos > 0 && list[pos - 1].totalScore == list[i].totalScore && list[pos - 1].completed == list[i].completed) {
-      pos--;
-    }
-    return (list[i], pos + 1);
+    return d.standings(me: me).where((x) => x.$1.code == me).firstOrNull;
   }
 
   @override
@@ -1003,21 +1122,27 @@ class _RoundHudState extends State<RoundHud> with TickerProviderStateMixin {
     final mine = _mine(d);
     if (d == null || mine == null) return const SizedBox.shrink();
     final (me, pos) = mine;
-    final list = _ranked(d);
-    final ahead = list.where((t) => t.totalScore > me.totalScore).toList();
-    final chase = ahead.isEmpty ? null : ahead.last;
-    final behind = list.where((t) => t.code != me.code && t.totalScore < me.totalScore).toList();
+    final list = d.standings(me: me.code);
+    final chase = list.where((x) => x.$2 < pos).lastOrNull?.$1;
+    final chaser = list.where((x) => x.$2 > pos).firstOrNull?.$1;
     final here = me.rounds.firstWhere((p) => p.round == widget.round, orElse: () => RoundProgress(widget.round, 'pending', 0));
     final narrow = MediaQuery.sizeOf(context).width < 640;
     final lead = me.totalScore > 0 && pos == 1;
+    // Once the team is done, its rank and the race would give the winner away.
+    final racing = !me.finished && !d.result.decided;
 
     final String gapText;
     if (me.totalScore == 0) {
-      gapText = 'score to get on the board';
+      gapText = 'win gold to get on the board';
     } else if (chase == null) {
-      gapText = behind.isEmpty ? 'you lead' : 'leading by ${me.totalScore - behind.first.totalScore}';
+      final by = chaser == null ? 0 : me.totalScore - chaser.totalScore;
+      gapText = by > 0 ? 'leading by $by gold' : 'you lead';
+    } else if (chase.finished && !me.finished) {
+      gapText = 'finish every round to catch ${chase.teamName}'; // gold alone can't
+    } else if (chase.totalScore == me.totalScore) {
+      gapText = 'level on gold with ${chase.teamName}';
     } else {
-      gapText = '-${chase.totalScore - me.totalScore} to ${chase.teamName}';
+      gapText = '${chase.totalScore - me.totalScore} gold behind ${chase.teamName}';
     }
 
     final num = HuntFonts.body(fontSize: narrow ? 18 : 22, fontWeight: FontWeight.w800, color: HuntColors.parchment);
@@ -1035,12 +1160,16 @@ class _RoundHudState extends State<RoundHud> with TickerProviderStateMixin {
           ]),
     );
     final total = _HudBlock(
-      label: 'TOTAL',
+      label: 'GOLD',
       child: TweenAnimationBuilder<double>(
         tween: Tween(end: me.totalScore.toDouble()),
         duration: const Duration(milliseconds: 1000),
         curve: Curves.easeOutCubic,
-        builder: (_, v, _) => Text('${v.round()}', style: num.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        builder: (_, v, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+          GoldCoin(size: narrow ? 20 : 25),
+          const SizedBox(width: 6),
+          Text('${v.round()}', style: num.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        ]),
       ),
     );
     final time = _HudBlock(label: 'GAME TIME', child: GameClockText(me.clock, style: num));
@@ -1071,7 +1200,7 @@ class _RoundHudState extends State<RoundHud> with TickerProviderStateMixin {
                     fontWeight: FontWeight.w800,
                     color: roundDone ? HuntColors.gold : HuntColors.parchment)),
             const Spacer(),
-            Text('${here.score} pts',
+            Text('${here.score} gold',
                 style: HuntFonts.body(fontSize: narrow ? 12 : 13.5, fontWeight: FontWeight.w700, color: HuntColors.gold)
                     .copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
           ]),
@@ -1087,24 +1216,26 @@ class _RoundHudState extends State<RoundHud> with TickerProviderStateMixin {
 
     final body = narrow
         ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [rank, const SizedBox(width: 16), total, const SizedBox(width: 16), time, const SizedBox(width: 12), Expanded(child: gap)]),
+            Row(children: [
+              if (racing) ...[rank, const SizedBox(width: 16)],
+              total,
+              const SizedBox(width: 16),
+              time,
+              if (racing) ...[const SizedBox(width: 12), Expanded(child: gap)],
+            ]),
             const SizedBox(height: 8),
             Row(children: [progress]),
             if (onward != null) ...[const SizedBox(height: 8), onward],
           ])
         : Row(children: [
-            rank,
-            _divider(),
+            if (racing) ...[rank, _divider()],
             total,
             _divider(),
             time,
             _divider(),
             progress,
-            _divider(),
-            if (onward != null)
-              SizedBox(width: 160, child: onward)
-            else
-              SizedBox(width: 200, child: _HudBlock(label: 'RACE', child: gap)),
+            if (onward != null) ...[_divider(), SizedBox(width: 160, child: onward)]
+            else if (racing) ...[_divider(), SizedBox(width: 200, child: _HudBlock(label: 'RACE', child: gap))],
           ]);
 
     return AnimatedBuilder(
@@ -1565,6 +1696,13 @@ class AdminSkipBar extends StatelessWidget {
                   foregroundColor: HuntColors.amber, side: BorderSide(color: HuntColors.amber.withValues(alpha: 0.6))),
               icon: const Icon(Icons.key_rounded, size: 16),
               label: const Text('Answers'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => InstructionsScreen.open(context, round: round),
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: HuntColors.amber, side: BorderSide(color: HuntColors.amber.withValues(alpha: 0.6))),
+              icon: const Icon(Icons.menu_book_rounded, size: 16),
+              label: const Text('Instructions'),
             ),
             FilledButton.icon(
               onPressed: onSkip,
